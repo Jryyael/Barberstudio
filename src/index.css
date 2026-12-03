@@ -1,0 +1,196 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #09090b;
+    color: #e4e4e7;
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    scroll-behavior: smooth;
+    overflow-x: hidden;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #09090b;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #27272a;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #d4af37;
+  }
+}
+
+@keyframes goldShimmerSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  38%,
+  100% {
+    transform: translateX(230%) skewX(-22deg);
+  }
+}
+
+@keyframes sculptureFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes fadeUpReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+@keyframes cardEntryReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0px);
+  }
+}
+
+@layer utilities {
+  /* Mármol oscuro pulido con relieves clásicos, columnas estriadas y grabados en oro suave */
+  .bg-roman-relief {
+    background-color: #09090b;
+    background-image:
+      radial-gradient(ellipse 70% 50% at 15% 12%, rgba(212, 175, 55, 0.08), transparent 65%),
+      radial-gradient(ellipse 60% 45% at 85% 85%, rgba(243, 229, 171, 0.05), transparent 65%),
+      repeating-linear-gradient(
+        90deg,
+        rgba(212, 175, 55, 0.03) 0px,
+        rgba(212, 175, 55, 0.03) 1px,
+        transparent 1px,
+        transparent 22px
+      ),
+      linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: auto, auto, auto, 44px 44px, 44px 44px;
+  }
+
+  .bg-classical-grid {
+    background-image:
+      linear-gradient(to right, rgba(212, 175, 55, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(212, 175, 55, 0.045) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  .bg-marble-sheen {
+    background-image:
+      radial-gradient(ellipse 65% 50% at 15% 15%, rgba(212, 175, 55, 0.09), transparent 65%),
+      radial-gradient(ellipse 55% 45% at 85% 80%, rgba(243, 229, 171, 0.055), transparent 65%);
+  }
+
+  /* Grecas helénicas doradas y filigrana clásica */
+  .gold-meander {
+    height: 4px;
+    background-image: repeating-linear-gradient(
+      90deg,
+      #d4af37 0px,
+      #d4af37 12px,
+      transparent 12px,
+      transparent 16px,
+      rgba(243, 229, 171, 0.55) 16px,
+      rgba(243, 229, 171, 0.55) 20px,
+      transparent 20px,
+      transparent 26px
+    );
+    box-shadow: 0 0 12px rgba(212, 175, 55, 0.25);
+  }
+
+  .gold-filigree-border {
+    border-color: rgba(212, 175, 55, 0.28);
+    box-shadow:
+      inset 0 1px 0 rgba(243, 229, 171, 0.14),
+      0 18px 42px -14px rgba(0, 0, 0, 0.9);
+  }
+
+  .doric-fluting {
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(212, 175, 55, 0.035) 0px,
+      rgba(212, 175, 55, 0.035) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+  }
+
+  /* Degradado imperial en oro antiguo */
+  .text-gold-gradient,
+  .text-marble-gradient {
+    background: linear-gradient(135deg, #f3e5ab 0%, #d4af37 50%, #aa7c11 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .bg-gold-imperial {
+    background: linear-gradient(135deg, #f3e5ab 0%, #d4af37 52%, #aa7c11 100%);
+  }
+
+  /* Destello de brillo dorado animado en botones de acción */
+  .gold-shimmer,
+  .animate-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .gold-shimmer::after,
+  .animate-shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 48%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(243, 229, 171, 0.72) 50%,
+      transparent 100%
+    );
+    animation: goldShimmerSweep 4s ease-in-out infinite;
+    pointer-events: none;
+  }
+
+  /* Levitación suave y sutil para estatuas y emblemas */
+  .animate-sculpture,
+  .animate-float {
+    animation: sculptureFloat 5s ease-in-out infinite;
+  }
+
+  /* Entrada suave */
+  .animate-fade-up {
+    animation: fadeUpReveal 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* Revelación con escala y opacidad al renderizar barberías */
+  .animate-card-entry {
+    animation: cardEntryReveal 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
