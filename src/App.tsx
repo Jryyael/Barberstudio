@@ -81,6 +81,8 @@ export function App() {
   const [selectionTick, setSelectionTick] = useState<number>(0);
 
   const [isAdminOpen, setIsAdminOpen] = useState<boolean>(false);
+  const [autoUnlockedSlug, setAutoUnlockedSlug] = useState<string | null>(null);
+  const [welcomeChecklistSlug, setWelcomeChecklistSlug] = useState<string | null>(null);
   const [isSetupModalOpen, setIsSetupModalOpen] = useState<boolean>(false);
   const [setupSlugHint, setSetupSlugHint] = useState<string | undefined>(undefined);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -461,6 +463,9 @@ export function App() {
           isOpen={isAdminOpen}
           onClose={() => setIsAdminOpen(false)}
           studioProfile={activeShop}
+          initialUnlocked={autoUnlockedSlug === activeShop.slug}
+          showWelcomeBanner={welcomeChecklistSlug === activeShop.slug}
+          onDismissWelcomeBanner={() => setWelcomeChecklistSlug(null)}
           onProfileUpdated={() => {
             setBarbershops(bookingService.getBarbershops());
             scrollToTopInstant();
@@ -479,7 +484,18 @@ export function App() {
           setBarbershops(bookingService.getBarbershops());
           scrollToTopInstant();
         }}
-        onNavigateToShop={(slug) => navigate(`/b/${slug}`)}
+        onEnterAdminForCreatedShop={(created) => {
+          setBarbershops(bookingService.getBarbershops());
+          const targetPath = `/b/${created.slug}`;
+          if (typeof window !== 'undefined') {
+            window.history.pushState({}, '', targetPath);
+          }
+          setPathname(targetPath);
+          setAutoUnlockedSlug(created.slug);
+          setWelcomeChecklistSlug(created.slug);
+          setIsAdminOpen(true);
+          scrollToTopInstant();
+        }}
         onNotify={addToast}
       />
     </div>

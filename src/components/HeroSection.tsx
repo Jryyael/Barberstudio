@@ -15,6 +15,7 @@ import {
   buildGoogleMapsUrl,
   buildInstagramUrl,
   buildProfileWhatsAppDirectUrl,
+  formatInstagramHandle,
   getActiveBarbers,
   getHeadBarber,
 } from '../services/bookingService';
@@ -86,9 +87,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   );
   const isTeam = studioProfile.mode === 'barbershop' && activeBarbers.length > 1;
   const studioInitials = getInitials(studioProfile.businessName);
-  const mapsUrl = buildGoogleMapsUrl(`${studioProfile.businessName}, ${studioProfile.address}`);
+  const mapsUrl = buildGoogleMapsUrl(studioProfile);
   const whatsappUrl = buildProfileWhatsAppDirectUrl(studioProfile);
   const instagramUrl = buildInstagramUrl(studioProfile.studioInstagram);
+  const instagramHandle = formatInstagramHandle(studioProfile.studioInstagram);
 
   return (
     <section
@@ -180,15 +182,17 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               <Phone className="w-3.5 h-3.5 text-[#D4AF37]" />
               {studioProfile.phoneDisplay}
             </span>
-            <a
-              href={instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-[#F3E5AB] hover:text-white transition-colors"
-            >
-              <Instagram className="w-3.5 h-3.5 text-[#D4AF37]" />
-              {studioProfile.studioInstagram}
-            </a>
+            {instagramUrl && (
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#F3E5AB] hover:text-white transition-colors"
+              >
+                <Instagram className="w-3.5 h-3.5 text-[#D4AF37]" />
+                {instagramHandle}
+              </a>
+            )}
           </div>
 
           {/* Botones Táctiles de Acción Rápida (min-h-[48px] para pulgar en móvil) */}

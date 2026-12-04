@@ -37,6 +37,7 @@ import {
   timeToMinutes,
 } from '../utils/dateUtils';
 import { resolveCoordinatesFromQuery } from '../utils/geoUtils';
+import { parseInstagramInput } from '../utils/instagramUtils';
 
 const STORAGE_KEYS = {
   BARBERSHOPS: 'barberstudio_barbershops_v2',
@@ -57,6 +58,7 @@ interface DbBarbershopRow {
   sede: string | null;
   neighborhood: string | null;
   address: string | null;
+  google_maps_url?: string | null;
   cover_image: string | null;
   logo_image: string | null;
   lat: number | null;
@@ -185,6 +187,7 @@ function mapProfileToDbShop(profile: BarbershopProfile): DbBarbershopRow {
     sede: profile.sede,
     neighborhood: profile.neighborhood || null,
     address: profile.address,
+    google_maps_url: profile.googleMapsUrl || null,
     cover_image: profile.coverImage || DEFAULT_PLACEHOLDER_IMAGES.coverImage,
     logo_image: profile.logoImage || DEFAULT_PLACEHOLDER_IMAGES.logoImage,
     lat: profile.coordinates?.lat ?? null,
@@ -358,6 +361,7 @@ function mapDbRowsToProfiles(
       sede: shop.sede || undefined,
       neighborhood: shop.neighborhood || undefined,
       address: shop.address || undefined,
+      googleMapsUrl: shop.google_maps_url || undefined,
       coverImage: shop.cover_image || undefined,
       logoImage: shop.logo_image || undefined,
       coordinates:
@@ -403,8 +407,27 @@ export function getActiveBarbers(profile: StudioProfile): BarberMember[] {
   return actives.length > 0 ? actives : [getHeadBarber(profile)];
 }
 
-export function buildGoogleMapsUrl(address: string): string {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+export function buildGoogleMapsUrl(
+  target: string | Pick<BarbershopProfile, 'googleMapsUrl' | 'coordinates' | 'address' | 'businessName'>
+): string {
+  if (typeof target === 'string') {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(target)}`;
+  }
+  if (target.googleMapsUrl?.trim()) {
+    const raw = target.googleMapsUrl.trim();
+    return /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  }
+  if (
+    target.coordinates &&
+    Number.isFinite(target.coordinates.lat) &&
+    Number.isFinite(target.coordinates.lng)
+  ) {
+    return `https://www.google.com/maps?q=${target.coordinates.lat.toFixed(
+      6
+    )},${target.coordinates.lng.toFixed(6)}`;
+  }
+  const query = `${target.businessName ? `${target.businessName}, ` : ''}${target.address}`;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 export function buildProfileWhatsAppDirectUrl(profile: StudioProfile): string {
@@ -415,9 +438,12 @@ export function buildProfileWhatsAppDirectUrl(profile: StudioProfile): string {
   return `https://wa.me/${e164}?text=${encodeURIComponent(msg)}`;
 }
 
-export function buildInstagramUrl(handle: string): string {
-  const clean = handle.replace(/^@/, '').trim();
-  return clean ? `https://www.instagram.com/${clean}/` : STUDIO_CONFIG.studioInstagramUrl;
+export function buildInstagramUrl(handleOrUrl: string): string {
+  return parseInstagramInput(handleOrUrl).url;
+}
+
+export function formatInstagramHandle(handleOrUrl: string): string {
+  return parseInstagramInput(handleOrUrl).handle;
 }
 
 export function buildBarbershopShareUrl(slug: string): string {
@@ -453,12 +479,16 @@ function normalizeBarbershopProfile(raw: Partial<BarbershopProfile>): Barbershop
     sede: raw.sede?.trim() || DEFAULT_BARBERSHOP_PROFILE.sede,
     neighborhood: raw.neighborhood?.trim() || undefined,
     address: raw.address?.trim() || DEFAULT_BARBERSHOP_PROFILE.address,
+    googleMapsUrl: raw.googleMapsUrl?.trim() || undefined,
     coverImage: raw.coverImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.coverImage,
     logoImage: raw.logoImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.logoImage,
     coordinates: resolvedCoords,
     popularityScore: typeof raw.popularityScore === 'number' ? raw.popularityScore : 80,
     phoneDisplay: raw.phoneDisplay?.trim() || DEFAULT_BARBERSHOP_PROFILE.phoneDisplay,
-    studioInstagram: raw.studioInstagram?.trim() || `@${cleanSlug}`,
+    studioInstagram:
+      raw.studioInstagram !== undefined
+        ? parseInstagramInput(raw.studioInstagram).storedValue
+        : '',
     adminPin: cleanPin.length === 4 ? cleanPin : STUDIO_CONFIG.barberAdminPin,
     barbers: rawBarbers.map((b, idx) => ({
       id: b.id || `barber-${idx + 1}`,
@@ -516,8 +546,8 @@ function validateBarbershopProfile(profile: BarbershopProfile): void {
   if (profile.phoneDisplay.replace(/\D/g, '').length !== 10) {
     throw new Error('El WhatsApp del estudio debe tener exactamente 10 dígitos.');
   }
-  if (profile.address.trim().length < 6) {
-    throw new Error('Ingresa una dirección válida para el estudio.');
+  if (profile.address.trim().length < 4) {
+    throw new Error('Ingresa una dirección o referencia válida para el estudio.');
   }
   if (!/^\d{4}$/.test(profile.adminPin)) {
     throw new Error('El PIN de administrador debe tener exactamente 4 dígitos numéricos.');
@@ -726,9 +756,12 @@ async function resolveUniqueSlug(baseSlug: string, existingLocal: BarbershopProf
 async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<void> {
   if (!isSupabaseConfigured() || !supabase) return;
 
-  const shopRes = await supabase
-    .from('barbershops')
-    .upsert(mapProfileToDbShop(profile), { onConflict: 'slug' });
+  const dbRow = mapProfileToDbShop(profile);
+  let shopRes = await supabase.from('barbershops').upsert(dbRow, { onConflict: 'slug' });
+  if (shopRes.error && shopRes.error.message.includes('google_maps_url')) {
+    const { google_maps_url: _omitted, ...fallbackRow } = dbRow;
+    shopRes = await supabase.from('barbershops').upsert(fallbackRow, { onConflict: 'slug' });
+  }
   if (shopRes.error) {
     throw new Error(shopRes.error.message);
   }
@@ -971,25 +1004,43 @@ export const bookingService = {
     }
 
     const uniqueSlug = await resolveUniqueSlug(baseSlug, existing);
-    const enrichedServices = (input.services.length > 0 ? input.services : SERVICES.slice(0, 3)).map(
-      (svc, idx) => ({
-        ...svc,
-        id: svc.id.startsWith('svc-') ? svc.id : `svc-${uniqueSlug}-${idx + 1}`,
-        photos:
-          svc.photos && svc.photos.length > 0
-            ? svc.photos.slice(0, GALLERY_LIMITS.MAX_PHOTOS_PER_SERVICE)
-            : [
-                DEFAULT_PLACEHOLDER_IMAGES.serviceGallery[
-                  idx % DEFAULT_PLACEHOLDER_IMAGES.serviceGallery.length
-                ],
+    const enrichedServices = (
+      input.services.length > 0 ? input.services : SERVICES.slice(0, 2)
+    ).map((svc, idx) => ({
+      ...svc,
+      id: `svc-${uniqueSlug}-${idx + 1}`,
+      photos:
+        svc.photos && svc.photos.length > 0
+          ? svc.photos.slice(0, GALLERY_LIMITS.MAX_PHOTOS_PER_SERVICE)
+          : [
+              DEFAULT_PLACEHOLDER_IMAGES.serviceGallery[
+                idx % DEFAULT_PLACEHOLDER_IMAGES.serviceGallery.length
               ],
-      })
-    );
+            ],
+    }));
+
+    const baseBarbers: BarberMember[] =
+      input.barbers && input.barbers.length > 0
+        ? input.barbers
+        : [
+            {
+              id: `barber-${uniqueSlug}-1`,
+              name: `${input.businessName.trim()} (Titular)`,
+              handle: `@${uniqueSlug}`,
+              role: 'Jefe / Master Barber',
+              specialty: 'Fade, Visagismo & Barba',
+              photoUrl: DEFAULT_PLACEHOLDER_IMAGES.barberPortrait,
+              active: true,
+              openHour: 10,
+              closeHour: 20,
+              closedWeekdays: [0],
+            },
+          ];
 
     const normalized = normalizeBarbershopProfile({
       ...input,
       slug: uniqueSlug,
-      barbers: input.barbers.map((b, idx) => ({
+      barbers: baseBarbers.map((b, idx) => ({
         ...b,
         id: b.id.includes(uniqueSlug) ? b.id : `barber-${uniqueSlug}-${idx + 1}`,
       })),

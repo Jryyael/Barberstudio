@@ -47,6 +47,7 @@ export interface BarbershopProfile {
   sede: string;
   neighborhood?: string;
   address: string;
+  googleMapsUrl?: string;
   coverImage?: string;
   logoImage?: string;
   coordinates?: {

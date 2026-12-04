@@ -1,15 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   CheckCircle2,
   Clock,
-  ExternalLink,
   ImagePlus,
+  Instagram,
   KeyRound,
   Loader2,
   Plus,
   Scissors,
+  Sparkles,
   Store,
   Trash2,
   Upload,
@@ -20,12 +20,11 @@ import {
 import {
   DEFAULT_PLACEHOLDER_IMAGES,
   GALLERY_LIMITS,
-  SERVICES,
   STUDIO_CONFIG,
   countBarbershopPhotos,
   slugifyBarbershopName,
 } from '../config/services';
-import { bookingService, buildBarbershopShareUrl } from '../services/bookingService';
+import { bookingService } from '../services/bookingService';
 import { uploadBarberMedia } from '../services/storageService';
 import type {
   BarberMember,
@@ -36,8 +35,8 @@ import type {
 } from '../types';
 import { formatPhone10 } from '../utils/dateUtils';
 import { TEHUANTEPEC_ZONES, resolveCoordinatesFromQuery } from '../utils/geoUtils';
-import { QrCodeSvg } from './QrCodeSvg';
-import { ShareLinkCard } from './ShareLinkCard';
+import { parseInstagramInput } from '../utils/instagramUtils';
+import { LocationSelectorField } from './LocationPickerModal';
 import { SmartImage } from './SmartImage';
 
 interface StudioSetupFormProps {
@@ -50,6 +49,17 @@ interface StudioSetupFormProps {
 
 const BADGE_PRESETS = ['', 'Más Pedido', 'VIP', 'Detox Total', 'Visagismo', 'A Domicilio'];
 
+function sanitizeSlugWhileTyping(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-{2,}/g, '-')
+    .slice(0, 42);
+}
+
 function buildEmptyCreateDraft(initialSlugHint?: string): Omit<BarbershopProfile, 'createdAt'> {
   const cleanHint = initialSlugHint ? slugifyBarbershopName(initialSlugHint) : '';
   return {
@@ -61,30 +71,14 @@ function buildEmptyCreateDraft(initialSlugHint?: string): Omit<BarbershopProfile
     sede: 'Tehuantepec, Oaxaca',
     neighborhood: 'Col. Centro',
     address: '',
+    googleMapsUrl: '',
     coverImage: DEFAULT_PLACEHOLDER_IMAGES.coverImage,
     logoImage: DEFAULT_PLACEHOLDER_IMAGES.logoImage,
     phoneDisplay: '',
     studioInstagram: '',
-    adminPin: '2026',
-    barbers: [
-      {
-        id: 'barber-principal',
-        name: '',
-        handle: '',
-        role: 'Jefe / Master Barber',
-        specialty: 'Skin Fade, Visagismo & Barba',
-        photoUrl: DEFAULT_PLACEHOLDER_IMAGES.barberPortrait,
-        active: true,
-        openHour: 10,
-        closeHour: 20,
-        closedWeekdays: [0],
-      },
-    ],
-    services: SERVICES.slice(0, 3).map((s) => ({
-      ...s,
-      photos: s.photos ? s.photos.slice(0, 2) : [DEFAULT_PLACEHOLDER_IMAGES.serviceGallery[0]],
-      includes: [...s.includes],
-    })),
+    adminPin: '',
+    barbers: [],
+    services: [],
   };
 }
 
@@ -98,7 +92,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
   const [draft, setDraft] = useState<Omit<BarbershopProfile, 'createdAt'>>(() =>
     mode === 'edit' && profile ? profile : buildEmptyCreateDraft(initialSlugHint)
   );
-  const [slugTouched, setSlugTouched] = useState<boolean>(Boolean(initialSlugHint));
+  const [isSlugTouched, setIsSlugTouched] = useState<boolean>(Boolean(initialSlugHint));
   const [galleryLimitNotice, setGalleryLimitNotice] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [uploadingTarget, setUploadingTarget] = useState<string | null>(null);
@@ -132,7 +126,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
 
   const handleModeChange = (nextMode: StudioMode) => {
     setDraft((prev) => {
-      if (nextMode === 'barbershop' && prev.barbers.length < 2) {
+      if (mode === 'edit' && nextMode === 'barbershop' && prev.barbers.length < 2) {
         return {
           ...prev,
           mode: nextMode,
@@ -161,7 +155,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
     setDraft((prev) => ({
       ...prev,
       businessName: value,
-      slug: mode === 'create' && !slugTouched ? slugifyBarbershopName(value) : prev.slug,
+      slug: mode === 'create' && !isSlugTouched ? slugifyBarbershopName(value) : prev.slug,
     }));
   };
 
@@ -386,6 +380,11 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
     if (isSaving || uploadingTarget) return;
     setError('');
 
+    const cleanSlug = draft.slug.replace(/^-+|-+$/g, '');
+    if (cleanSlug.length < 2) {
+      setError('Ingresa una URL única válida (mínimo 2 letras o números, ej. imperio-fade).');
+      return;
+    }
     if (draft.businessName.trim().length < 3) {
       setError('Ingresa el nombre de la barbería (mínimo 3 caracteres).');
       return;
@@ -394,8 +393,8 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
       setError('El WhatsApp oficial debe tener exactamente 10 dígitos numéricos.');
       return;
     }
-    if (draft.address.trim().length < 6) {
-      setError('Ingresa la dirección completa del estudio.');
+    if (draft.address.trim().length < 4) {
+      setError('Usa GPS, el mapa o escribe una dirección/referencia corta de tu local.');
       return;
     }
     const cleanPin = draft.adminPin.replace(/\D/g, '');
@@ -403,51 +402,58 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
       setError('El PIN de administrador debe tener exactamente 4 dígitos numéricos.');
       return;
     }
-    const head = draft.barbers[0];
-    if (!head?.name.trim() || draft.barbers.some((b) => !b.name.trim())) {
-      setError('Todos los barberos deben tener un nombre válido (no vacío).');
-      return;
-    }
-    for (const svc of draft.services) {
-      if (!svc.name.trim()) {
-        setError('Todos los servicios deben tener un nombre.');
+
+    if (mode === 'edit') {
+      const head = draft.barbers[0];
+      if (!head?.name.trim() || draft.barbers.some((b) => !b.name.trim())) {
+        setError('Todos los barberos deben tener un nombre válido (no vacío).');
         return;
       }
-      if (!Number.isFinite(Number(svc.price)) || Number(svc.price) < 0) {
-        setError(`El precio de "${svc.name}" debe ser un número válido (>= 0).`);
+      for (const svc of draft.services) {
+        if (!svc.name.trim()) {
+          setError('Todos los servicios deben tener un nombre.');
+          return;
+        }
+        if (!Number.isFinite(Number(svc.price)) || Number(svc.price) < 0) {
+          setError(`El precio de "${svc.name}" debe ser un número válido (>= 0).`);
+          return;
+        }
+      }
+      if (totalPhotosUsed > maxPhotos) {
+        setGalleryLimitNotice(limitMessage);
+        setError(limitMessage);
         return;
       }
     }
 
-    if (totalPhotosUsed > maxPhotos) {
-      setGalleryLimitNotice(limitMessage);
-      setError(limitMessage);
-      return;
-    }
-
-    const resolvedCoords = resolveCoordinatesFromQuery(
-      `${draft.neighborhood || ''} ${draft.address}`
-    ).coords;
+    const resolvedCoords =
+      draft.coordinates ||
+      resolveCoordinatesFromQuery(`${draft.neighborhood || ''} ${draft.address}`).coords;
+    const parsedIg = parseInstagramInput(draft.studioInstagram);
 
     setIsSaving(true);
     try {
       const payload = {
         ...draft,
+        slug: cleanSlug,
+        studioInstagram: parsedIg.storedValue,
         adminPin: cleanPin,
         coordinates: resolvedCoords,
-        services: draft.services.map((s) => ({
-          ...s,
-          price: Math.max(0, Number(s.price) || 0),
-          shortName: s.shortName.trim() || s.name.slice(0, 24),
-        })),
+        googleMapsUrl: draft.googleMapsUrl?.trim() || undefined,
+        services:
+          mode === 'edit'
+            ? draft.services.map((s) => ({
+                ...s,
+                price: Math.max(0, Number(s.price) || 0),
+                shortName: s.shortName.trim() || s.name.slice(0, 24),
+              }))
+            : [],
+        barbers: mode === 'edit' ? draft.barbers : [],
       };
 
       const result =
         mode === 'create'
-          ? await bookingService.createBarbershop({
-              ...payload,
-              slug: draft.slug || slugifyBarbershopName(draft.businessName),
-            })
+          ? await bookingService.createBarbershop(payload)
           : await bookingService.updateBarbershop({
               ...payload,
               createdAt: profile?.createdAt || new Date().toISOString(),
@@ -456,11 +462,12 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
       onSaved(result.profile);
       onNotify({
         type: 'success',
-        title: result.syncedToCloud
-          ? '✓ Cambios guardados en la nube'
-          : mode === 'create'
-          ? `Barbería "${result.profile.businessName}" creada`
-          : '✓ Cambios guardados localmente',
+        title:
+          mode === 'create'
+            ? `¡${result.profile.businessName} ya está en línea!`
+            : result.syncedToCloud
+            ? '✓ Cambios guardados en la nube'
+            : '✓ Cambios guardados localmente',
         description: `URL activa: /b/${result.profile.slug}`,
       });
     } catch (err) {
@@ -473,42 +480,54 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
   };
 
   const cleanPhone = draft.phoneDisplay.replace(/\D/g, '').slice(0, 10);
-  const previewSlug = draft.slug || slugifyBarbershopName(draft.businessName) || 'mi-barberia';
+  const instagramPreview = parseInstagramInput(draft.studioInstagram);
 
   return (
     <>
       <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-        {/* Medidor Global Freemium (16 fotos por barbería) */}
-        <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/40 p-4 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#F3E5AB]">
-              <ImagePlus className="w-4 h-4 text-[#D4AF37]" />
-              <span>
-                Espacio de Galería: {totalPhotosUsed} / {maxPhotos} fotos usadas
+        {mode === 'create' ? (
+          <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/35 px-4 py-3 flex items-start gap-3">
+            <Sparkles className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+            <p className="text-xs text-[#E4E4E7] leading-relaxed">
+              <strong className="text-[#F3E5AB]">Registro Express en 1 paso:</strong> abre tu
+              sucursal en segundos. Adentro de tu panel podrás subir tu logo, portada, barberos y
+              servicios cuando gustes.
+            </p>
+          </div>
+        ) : (
+          /* Medidor de Galería (solo dentro del Panel Admin para editar) */
+          <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/40 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-[#F3E5AB]">
+                <ImagePlus className="w-4 h-4 text-[#D4AF37]" />
+                <span>
+                  Espacio de Galería: {totalPhotosUsed} / {maxPhotos} fotos usadas
+                </span>
               </span>
-            </span>
-            <span className="text-[11px] text-[#A1A1AA]">
-              Máx. {GALLERY_LIMITS.MAX_PHOTOS_PER_SERVICE} por servicio • Portada, logo, barberos y servicios
-            </span>
-          </div>
-          <div className="h-2 rounded-full bg-[#18181D] border border-white/10 overflow-hidden">
-            <div
-              className="h-full bg-gold-imperial transition-all duration-300"
-              style={{ width: `${photoUsagePct}%` }}
-            />
-          </div>
-          {(galleryLimitNotice || totalPhotosUsed >= maxPhotos) && (
-            <div className="flex items-start gap-2 pt-1 text-xs text-[#F3E5AB]">
-              <AlertTriangle className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
-              <span>{galleryLimitNotice || limitMessage}</span>
+              <span className="text-[11px] text-[#A1A1AA]">
+                Máx. {GALLERY_LIMITS.MAX_PHOTOS_PER_SERVICE} por servicio • Portada, logo, barberos y
+                servicios
+              </span>
             </div>
-          )}
-        </div>
+            <div className="h-2 rounded-full bg-[#18181D] border border-white/10 overflow-hidden">
+              <div
+                className="h-full bg-gold-imperial transition-all duration-300"
+                style={{ width: `${photoUsagePct}%` }}
+              />
+            </div>
+            {(galleryLimitNotice || totalPhotosUsed >= maxPhotos) && (
+              <div className="flex items-start gap-2 pt-1 text-xs text-[#F3E5AB]">
+                <AlertTriangle className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+                <span>{galleryLimitNotice || limitMessage}</span>
+              </div>
+            )}
+          </div>
+        )}
 
-        {/* 1. Modalidad */}
+        {/* 1. Tipo de Cuenta */}
         <div className="space-y-2.5">
           <label className="block text-xs font-extrabold uppercase tracking-wider text-[#F3E5AB]">
-            1. Modalidad de Trabajo
+            1. Tipo de Cuenta
           </label>
           <div className="grid sm:grid-cols-2 gap-3">
             <button
@@ -531,14 +550,14 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
               </div>
               <div>
                 <p className="font-heading text-base uppercase tracking-wider leading-none">
-                  Barbero Individual
+                  Barbero Independiente
                 </p>
                 <p
                   className={`text-xs mt-1 leading-relaxed ${
                     draft.mode === 'individual' ? 'text-[#09090B]/80' : 'text-[#A1A1AA]'
                   }`}
                 >
-                  Trabajas solo. Reserva directa contigo con la misma plantilla profesional.
+                  Trabajas por tu cuenta con agenda directa para tus clientes.
                 </p>
               </div>
             </button>
@@ -563,31 +582,31 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
               </div>
               <div>
                 <p className="font-heading text-base uppercase tracking-wider leading-none">
-                  Barbería con Equipo
+                  Barbería / Sucursal con Equipo
                 </p>
                 <p
                   className={`text-xs mt-1 leading-relaxed ${
                     draft.mode === 'barbershop' ? 'text-[#09090B]/80' : 'text-[#A1A1AA]'
                   }`}
                 >
-                  Master Barber + auxiliares con retratos y calendarios propios.
+                  Múltiples barberos con calendarios individuales.
                 </p>
               </div>
             </button>
           </div>
         </div>
 
-        {/* 2. Datos del Estudio */}
+        {/* 2. Datos Esenciales de Apertura */}
         <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/25 p-4 space-y-4">
           <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#F3E5AB]">
             <Store className="w-4 h-4 text-[#D4AF37]" />
-            <span>2. Identidad, Ubicación GPS y Acceso</span>
+            <span>2. Identidad, Contacto y Acceso</span>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                Nombre de la Barbería / Estudio *
+                Nombre de la Barbería / Marca *
               </label>
               <input
                 type="text"
@@ -600,26 +619,38 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                URL Única (/b/tu-estudio) *
+                URL Única (/b/tu-barberia) *
               </label>
               <div className="flex items-center rounded-xl bg-[#18181D] border border-white/15 focus-within:border-[#D4AF37] px-3 py-2.5">
                 <span className="text-xs text-[#D4AF37] font-mono mr-1">/b/</span>
                 <input
                   type="text"
                   disabled={mode === 'edit'}
-                  value={mode === 'edit' ? draft.slug : previewSlug}
+                  value={draft.slug}
+                  onFocus={() => setIsSlugTouched(true)}
                   onChange={(e) => {
-                    setSlugTouched(true);
-                    setDraft({ ...draft, slug: slugifyBarbershopName(e.target.value) });
+                    setIsSlugTouched(true);
+                    setDraft((prev) => ({
+                      ...prev,
+                      slug: sanitizeSlugWhileTyping(e.target.value),
+                    }));
                   }}
-                  className="w-full bg-transparent text-sm text-white font-mono focus:outline-none disabled:opacity-70"
+                  placeholder="mi-barberia"
+                  className="w-full bg-transparent text-sm text-white font-mono placeholder:text-zinc-600 focus:outline-none disabled:opacity-70"
                 />
               </div>
+              {mode === 'create' && (
+                <p className="text-[10px] text-[#A1A1AA] mt-1 font-mono truncate">
+                  {draft.slug
+                    ? `Link público: /b/${draft.slug}`
+                    : 'Escribe tu identificador personalizado (ej. soberanos-centro)'}
+                </p>
+              )}
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                Colonia / Zona (Cercanía GPS)
+                Colonia / Zona (Cercanía)
               </label>
               <select
                 value={draft.neighborhood || 'Col. Centro'}
@@ -636,20 +667,20 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                Ciudad / País *
+                Ciudad / Estado *
               </label>
               <input
                 type="text"
                 value={draft.sede}
                 onChange={(e) => setDraft({ ...draft, sede: e.target.value })}
-                placeholder="Ej. Tehuantepec, Oaxaca, México"
+                placeholder="Ej. Tehuantepec, Oaxaca"
                 className="w-full rounded-xl bg-[#18181D] border border-white/15 focus:border-[#D4AF37] px-3 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none"
               />
             </div>
 
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                WhatsApp Oficial (10 dígitos) *
+                WhatsApp / Teléfono (10 dígitos) *
               </label>
               <input
                 type="tel"
@@ -670,7 +701,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
             <div>
               <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1 flex items-center gap-1">
                 <KeyRound className="w-3 h-3 text-[#D4AF37]" />
-                <span>PIN de Administrador (4 dígitos) *</span>
+                <span>PIN de Acceso Admin (4 dígitos) *</span>
               </label>
               <input
                 type="text"
@@ -680,43 +711,64 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
                 onChange={(e) =>
                   setDraft({ ...draft, adminPin: e.target.value.replace(/\D/g, '').slice(0, 4) })
                 }
-                placeholder="2026"
+                placeholder="Ej. 2026"
                 className="w-full rounded-xl bg-[#18181D] border border-white/15 focus:border-[#D4AF37] px-3 py-2.5 text-sm text-white font-mono placeholder:text-zinc-600 focus:outline-none"
               />
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                Instagram del Estudio
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1 flex items-center gap-1.5">
+                <Instagram className="w-3.5 h-3.5 text-[#D4AF37]" />
+                <span>Instagram (@usuario o link completo — opcional)</span>
               </label>
               <input
                 type="text"
                 value={draft.studioInstagram}
                 onChange={(e) => setDraft({ ...draft, studioInstagram: e.target.value })}
-                placeholder="@mi_barberia"
+                placeholder="@soberanos_studio o https://www.instagram.com/soberanos_studio"
                 className="w-full rounded-xl bg-[#18181D] border border-white/15 focus:border-[#D4AF37] px-3 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none"
               />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-[#A1A1AA] mb-1">
-                Dirección exacta (para Google Maps) *
-              </label>
-              <input
-                type="text"
-                value={draft.address}
-                onChange={(e) => setDraft({ ...draft, address: e.target.value })}
-                placeholder="Calle, número, colonia, ciudad"
-                className="w-full rounded-xl bg-[#18181D] border border-white/15 focus:border-[#D4AF37] px-3 py-2.5 text-sm text-white placeholder:text-zinc-600 focus:outline-none"
-              />
+              {instagramPreview.handle && instagramPreview.url && (
+                <p className="text-[11px] text-[#F3E5AB] mt-1 flex flex-wrap items-center gap-1.5">
+                  <span>Mostrará:</span>
+                  <strong className="text-white">{instagramPreview.handle}</strong>
+                  <span className="text-[#A1A1AA]">→</span>
+                  <span className="font-mono text-[10px] text-[#A1A1AA] truncate">
+                    {instagramPreview.url}
+                  </span>
+                </p>
+              )}
             </div>
           </div>
 
-          {/* Portada Visual y Logo del Estudio */}
-          <div className="pt-3 border-t border-white/[0.1] space-y-3">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
-              Portada del Local &amp; Logo Circular (se muestran arriba en móvil)
-            </p>
+          {/* Selector Inteligente de Ubicación & Google Maps */}
+          <LocationSelectorField
+            address={draft.address}
+            neighborhood={draft.neighborhood}
+            sede={draft.sede}
+            coordinates={draft.coordinates}
+            googleMapsUrl={draft.googleMapsUrl}
+            onNotify={onNotify}
+            onChange={(patch) =>
+              setDraft((prev) => ({
+                ...prev,
+                address: patch.address,
+                ...(patch.neighborhood !== undefined ? { neighborhood: patch.neighborhood } : {}),
+                ...(patch.sede ? { sede: patch.sede } : {}),
+                ...(patch.coordinates ? { coordinates: patch.coordinates } : {}),
+                ...(patch.googleMapsUrl !== undefined
+                  ? { googleMapsUrl: patch.googleMapsUrl }
+                  : {}),
+              }))
+            }
+          />
+
+          {/* Portada Visual y Logo del Estudio (solo dentro de Panel Admin para edición) */}
+          {mode === 'edit' && (
+            <div className="pt-3 border-t border-white/[0.1] space-y-3">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                Portada del Local &amp; Logo Circular (se muestran arriba en móvil)
+              </p>
             <div className="grid sm:grid-cols-2 gap-3">
               {/* Foto de portada */}
               <div className="rounded-xl bg-[#18181D] border border-white/12 p-3 space-y-2.5">
@@ -796,9 +848,13 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
                 />
               </div>
             </div>
-          </div>
+            </div>
+          )}
         </div>
 
+        {/* 3 y 4: Equipo de Barberos y Servicios con Galería (solo en Panel Admin para edición) */}
+        {mode === 'edit' && (
+          <>
         {/* 3. Gestión Universal de Equipo y Fotos de Perfil */}
         <div className="rounded-2xl bg-[#09090B] border border-[#D4AF37]/25 p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1179,6 +1235,8 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
             })}
           </div>
         </div>
+          </>
+        )}
 
         {error && (
           <p role="alert" className="text-xs font-semibold text-[#F3E5AB]">
@@ -1204,7 +1262,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
                 <CheckCircle2 className="w-4 h-4 relative z-10" />
                 <span className="relative z-10">
                   {mode === 'create'
-                    ? 'Crear Barbería y Generar Link + QR'
+                    ? 'Crear Barbería e Ir al Panel Admin'
                     : 'Guardar Cambios de la Barbería'}
                 </span>
               </>
@@ -1221,7 +1279,7 @@ interface StudioRegistrationModalProps {
   onClose: () => void;
   initialSlugHint?: string;
   onCreated: (created: BarbershopProfile) => void;
-  onNavigateToShop: (slug: string) => void;
+  onEnterAdminForCreatedShop: (created: BarbershopProfile) => void;
   onNotify: (toast: Omit<ToastMessage, 'id'>) => void;
 }
 
@@ -1230,27 +1288,22 @@ export const StudioRegistrationModal: React.FC<StudioRegistrationModalProps> = (
   onClose,
   initialSlugHint,
   onCreated,
-  onNavigateToShop,
+  onEnterAdminForCreatedShop,
   onNotify,
 }) => {
-  const [createdShop, setCreatedShop] = useState<BarbershopProfile | null>(null);
   const modalBodyRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isOpen) {
-      setCreatedShop(null);
-    } else if (modalBodyRef.current) {
+    if (isOpen && modalBodyRef.current) {
       modalBodyRef.current.scrollTo({
         top: 0,
         left: 0,
         behavior: 'instant' as ScrollBehavior,
       });
     }
-  }, [isOpen, createdShop]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
-
-  const shareUrl = createdShop ? buildBarbershopShareUrl(createdShop.slug) : '';
 
   return (
     <div
@@ -1263,10 +1316,10 @@ export const StudioRegistrationModal: React.FC<StudioRegistrationModalProps> = (
         <div className="px-5 py-4 bg-[#09090B] border-b border-[#D4AF37]/25 flex items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-lg sm:text-xl font-bold uppercase text-[#F5EFE0] tracking-wider leading-none">
-              {STUDIO_CONFIG.brandPlatformName} // REGISTRO DE BARBERÍA
+              {STUDIO_CONFIG.brandPlatformName} // ALTA EXPRESS
             </h3>
             <p className="text-[11px] text-[#A1A1AA] mt-0.5">
-              Crea tu página exclusiva con URL propia, fotos y código QR en 1 minuto
+              Abre tu sucursal en 1 paso • Configura logo, equipo y precios adentro
             </p>
           </div>
           <button
@@ -1280,60 +1333,16 @@ export const StudioRegistrationModal: React.FC<StudioRegistrationModalProps> = (
         </div>
 
         <div ref={modalBodyRef} className="p-5 sm:p-6 overflow-y-auto flex-1">
-          {createdShop ? (
-            <div className="py-4 text-center max-w-lg mx-auto space-y-5">
-              <div className="w-14 h-14 rounded-2xl bg-gold-imperial text-[#09090B] flex items-center justify-center mx-auto shadow-gold">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#D4AF37]">
-                  ¡Tu página está lista!
-                </p>
-                <h4 className="font-display text-3xl font-bold uppercase text-[#F5EFE0] mt-1">
-                  {createdShop.businessName}
-                </h4>
-              </div>
-
-              <div className="flex justify-center">
-                <QrCodeSvg value={shareUrl} size={156} />
-              </div>
-
-              <ShareLinkCard barbershop={createdShop} onNotify={onNotify} />
-
-              <div className="flex flex-col sm:flex-row gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onNavigateToShop(createdShop.slug);
-                  }}
-                  className="gold-shimmer flex-1 inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-gold-imperial text-[#09090B] font-extrabold text-sm shadow-gold"
-                >
-                  <span className="relative z-10">Ir a mi página</span>
-                  <ArrowRight className="w-4 h-4 relative z-10" />
-                  <ExternalLink className="w-3.5 h-3.5 relative z-10" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-5 py-3.5 rounded-xl bg-[#09090B] border border-white/15 text-[#E4E4E7] text-sm font-semibold"
-                >
-                  Cerrar
-                </button>
-              </div>
-            </div>
-          ) : (
-            <StudioSetupForm
-              mode="create"
-              initialSlugHint={initialSlugHint}
-              onSaved={(created) => {
-                setCreatedShop(created);
-                onCreated(created);
-              }}
-              onNotify={onNotify}
-            />
-          )}
+          <StudioSetupForm
+            mode="create"
+            initialSlugHint={initialSlugHint}
+            onSaved={(created) => {
+              onCreated(created);
+              onClose();
+              onEnterAdminForCreatedShop(created);
+            }}
+            onNotify={onNotify}
+          />
         </div>
       </div>
     </div>

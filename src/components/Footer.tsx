@@ -9,7 +9,11 @@ import {
   Store,
 } from 'lucide-react';
 import { DEFAULT_BARBERSHOP_PROFILE, STUDIO_CONFIG } from '../config/services';
-import { buildInstagramUrl, getHeadBarber } from '../services/bookingService';
+import {
+  buildInstagramUrl,
+  formatInstagramHandle,
+  getHeadBarber,
+} from '../services/bookingService';
 import type { BarbershopProfile } from '../types';
 
 interface FooterProps {
@@ -87,15 +91,17 @@ export const Footer: React.FC<FooterProps> = ({
                   <Instagram className="w-4 h-4 text-[#D4AF37]" />
                   <span>{headBarber.handle}</span>
                 </a>
-                <a
-                  href={buildInstagramUrl(activeProfile.studioInstagram)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#121216] border border-[#D4AF37]/25 hover:border-[#D4AF37] text-[#E4E4E7] hover:text-[#F3E5AB] transition-colors"
-                >
-                  <Instagram className="w-4 h-4 text-[#D4AF37]" />
-                  <span>{activeProfile.studioInstagram}</span>
-                </a>
+                {buildInstagramUrl(activeProfile.studioInstagram) && (
+                  <a
+                    href={buildInstagramUrl(activeProfile.studioInstagram)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#121216] border border-[#D4AF37]/25 hover:border-[#D4AF37] text-[#E4E4E7] hover:text-[#F3E5AB] transition-colors"
+                  >
+                    <Instagram className="w-4 h-4 text-[#D4AF37]" />
+                    <span>{formatInstagramHandle(activeProfile.studioInstagram)}</span>
+                  </a>
+                )}
               </div>
             </div>
           </div>

@@ -16,6 +16,7 @@ import {
   Scissors,
   Search,
   Shield,
+  Sparkles,
   Store,
   Trash2,
   TrendingUp,
@@ -55,6 +56,9 @@ interface BarberAdminPanelProps {
   appointments: Appointment[];
   blockedSlots: BlockedSlot[];
   onNotify: (toast: Omit<ToastMessage, 'id'>) => void;
+  initialUnlocked?: boolean;
+  showWelcomeBanner?: boolean;
+  onDismissWelcomeBanner?: () => void;
 }
 
 type AdminTab = 'agenda' | 'studio' | 'share';
@@ -76,13 +80,28 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
   appointments,
   blockedSlots,
   onNotify,
+  initialUnlocked = false,
+  showWelcomeBanner = false,
+  onDismissWelcomeBanner,
 }) => {
-  const [unlocked, setUnlocked] = useState(false);
+  const [unlocked, setUnlocked] = useState(Boolean(initialUnlocked));
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
-  const [activeTab, setActiveTab] = useState<AdminTab>('agenda');
+  const [activeTab, setActiveTab] = useState<AdminTab>(showWelcomeBanner ? 'studio' : 'agenda');
   const [copiedLink, setCopiedLink] = useState(false);
   const adminBodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialUnlocked) {
+      setUnlocked(true);
+    }
+  }, [initialUnlocked]);
+
+  useEffect(() => {
+    if (showWelcomeBanner) {
+      setActiveTab('studio');
+    }
+  }, [showWelcomeBanner]);
 
   useEffect(() => {
     if (isOpen && adminBodyRef.current) {
@@ -459,6 +478,66 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
 
         {/* Contenido */}
         <div ref={adminBodyRef} className="p-5 sm:p-6 overflow-y-auto flex-1">
+          {unlocked && showWelcomeBanner && (
+            <div className="mb-5 rounded-2xl bg-gradient-to-br from-[#18181D] via-[#121216] to-[#09090B] border border-[#D4AF37]/55 p-4 sm:p-5 space-y-3 shadow-gold-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-gold-imperial text-[#09090B] flex items-center justify-center shrink-0">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="font-display text-sm sm:text-base font-bold uppercase text-[#F3E5AB] tracking-wide">
+                      ¡Tu sucursal ya está en línea!
+                    </p>
+                    <p className="text-xs sm:text-sm text-[#E4E4E7] mt-0.5 leading-relaxed">
+                      Ahora puedes subir tu logo/portada, agregar a tus barberos y personalizar tus
+                      servicios y precios cuando gustes.
+                    </p>
+                  </div>
+                </div>
+                {onDismissWelcomeBanner && (
+                  <button
+                    type="button"
+                    onClick={onDismissWelcomeBanner}
+                    aria-label="Ocultar bienvenida"
+                    className="p-1.5 rounded-lg bg-[#09090B] border border-white/15 text-[#A1A1AA] hover:text-white shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2 pt-1">
+                <span className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-[#D4AF37]/30 text-[11px] font-semibold text-[#F3E5AB]">
+                  ✓ URL /b/{studioProfile.slug} activa
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/10 text-[11px] text-[#E4E4E7]">
+                  1. Sube Logo y Portada
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/10 text-[11px] text-[#E4E4E7]">
+                  2. Agrega tus Barberos
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#09090B] border border-white/10 text-[11px] text-[#E4E4E7]">
+                  3. Personaliza Servicios
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('share')}
+                  className="px-3 py-1 rounded-lg bg-[#18181D] border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3E5AB] hover:border-[#D4AF37]"
+                >
+                  Ver QR y Link
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-3 py-1 rounded-lg bg-gold-imperial text-[#09090B] text-[11px] font-extrabold"
+                >
+                  Ver mi Página Pública
+                </button>
+              </div>
+            </div>
+          )}
+
           {!unlocked ? (
             <form onSubmit={handleUnlock} className="max-w-sm mx-auto py-8 space-y-4 text-center">
               <div className="w-14 h-14 rounded-2xl bg-[#09090B] border border-[#D4AF37]/45 flex items-center justify-center mx-auto text-[#D4AF37]">
