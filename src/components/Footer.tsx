@@ -17,9 +17,10 @@ import {
 import type { BarbershopProfile } from '../types';
 
 interface FooterProps {
-  routeType: 'home' | 'shop' | 'client';
+  routeType: 'home' | 'shop' | 'client' | 'login' | 'register' | 'panel';
   studioProfile?: BarbershopProfile;
   onOpenBarberAdmin?: () => void;
+  onOpenBarberLogin?: () => void;
   onOpenStudioRegistration?: () => void;
   onJumpToBooking?: () => void;
 }
@@ -28,6 +29,7 @@ export const Footer: React.FC<FooterProps> = ({
   routeType,
   studioProfile,
   onOpenBarberAdmin,
+  onOpenBarberLogin,
   onOpenStudioRegistration,
   onJumpToBooking,
 }) => {
@@ -125,14 +127,14 @@ export const Footer: React.FC<FooterProps> = ({
                   </button>
                 )}
 
-                {routeType === 'shop' && onOpenBarberAdmin && (
+                {(onOpenBarberLogin || (routeType === 'shop' && onOpenBarberAdmin)) && (
                   <button
                     type="button"
-                    onClick={onOpenBarberAdmin}
+                    onClick={onOpenBarberLogin || onOpenBarberAdmin}
                     className="inline-flex items-center gap-1.5 text-zinc-400 hover:text-[#F3E5AB] transition-colors py-1 px-2 rounded"
                   >
                     <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
-                    <span>Acceso Barbero</span>
+                    <span>Acceso Barberos</span>
                   </button>
                 )}
               </div>

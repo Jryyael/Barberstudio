@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   Link2,
   Loader2,
   Lock,
@@ -14,6 +15,7 @@ import {
   Plus,
   Printer,
   QrCode,
+  RefreshCw,
   Scissors,
   Search,
   Shield,
@@ -34,8 +36,10 @@ import {
 import type {
   Appointment,
   AppointmentStatus,
+  BarberMember,
   BarbershopProfile,
   BlockedSlot,
+  SaasSession,
   ToastMessage,
 } from '../types';
 import {
@@ -58,6 +62,10 @@ interface BarberAdminPanelProps {
   appointments: Appointment[];
   blockedSlots: BlockedSlot[];
   onNotify: (toast: Omit<ToastMessage, 'id'>) => void;
+  variant?: 'modal' | 'page';
+  activeSession?: SaasSession | null;
+  onLogout?: () => void;
+  onNavigatePublic?: (slug: string) => void;
   initialUnlocked?: boolean;
   showWelcomeBanner?: boolean;
   onDismissWelcomeBanner?: () => void;
@@ -82,28 +90,57 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
   appointments,
   blockedSlots,
   onNotify,
+  variant = 'modal',
+  activeSession = null,
+  onLogout,
+  onNavigatePublic,
   initialUnlocked = false,
   showWelcomeBanner = false,
   onDismissWelcomeBanner,
 }) => {
-  const [unlocked, setUnlocked] = useState(Boolean(initialUnlocked));
+  const sessionMatchesShop = Boolean(
+    activeSession && activeSession.barbershopSlug === studioProfile.slug
+  );
+  const [unlocked, setUnlocked] = useState(Boolean(initialUnlocked || sessionMatchesShop));
+  const [pinAuthRole, setPinAuthRole] = useState<'owner' | 'barber'>('owner');
+  const [pinAuthBarber, setPinAuthBarber] = useState<BarberMember | null>(null);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
   const [activeTab, setActiveTab] = useState<AdminTab>(showWelcomeBanner ? 'studio' : 'agenda');
   const [copiedLink, setCopiedLink] = useState(false);
   const adminBodyRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (initialUnlocked) {
-      setUnlocked(true);
-    }
-  }, [initialUnlocked]);
+  const effectiveRole: 'owner' | 'barber' = sessionMatchesShop
+    ? activeSession!.role
+    : pinAuthRole;
+  const isOwner = effectiveRole === 'owner';
+  const scopedBarberId =
+    effectiveRole === 'barber'
+      ? sessionMatchesShop
+        ? activeSession!.barberId
+        : pinAuthBarber?.id || null
+      : null;
+  const currentActorName = sessionMatchesShop
+    ? activeSession!.barberName
+    : pinAuthBarber?.name || getHeadBarber(studioProfile).name;
 
   useEffect(() => {
-    if (showWelcomeBanner) {
+    if (initialUnlocked || sessionMatchesShop) {
+      setUnlocked(true);
+    }
+  }, [initialUnlocked, sessionMatchesShop]);
+
+  useEffect(() => {
+    if (showWelcomeBanner && isOwner) {
       setActiveTab('studio');
     }
-  }, [showWelcomeBanner]);
+  }, [showWelcomeBanner, isOwner]);
+
+  useEffect(() => {
+    if (!isOwner && (activeTab === 'studio' || activeTab === 'theme')) {
+      setActiveTab('agenda');
+    }
+  }, [isOwner, activeTab]);
 
   useEffect(() => {
     if (isOpen && adminBodyRef.current) {
@@ -126,19 +163,33 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
 
   const [blockDate, setBlockDate] = useState(todayISO);
   const [blockTime, setBlockTime] = useState<string>('ALL_DAY');
-  const [blockBarberId, setBlockBarberId] = useState<string>('ALL');
+  const [blockBarberId, setBlockBarberId] = useState<string>(scopedBarberId || 'ALL');
   const [blockReason, setBlockReason] = useState('');
   const [isBlocking, setIsBlocking] = useState<boolean>(false);
   const [removingBlockId, setRemovingBlockId] = useState<string | null>(null);
   const [busyApptId, setBusyApptId] = useState<string | null>(null);
+  const [reschedulingId, setReschedulingId] = useState<string | null>(null);
+  const [reschedDate, setReschedDate] = useState<string>(todayISO);
+  const [reschedTime, setReschedTime] = useState<string>('10:00');
+
+  useEffect(() => {
+    if (scopedBarberId) {
+      setBlockBarberId(scopedBarberId);
+    }
+  }, [scopedBarberId]);
 
   const headBarber = getHeadBarber(studioProfile);
   const activeBarbers = getActiveBarbers(studioProfile);
 
+  const scopedAppointments = useMemo(() => {
+    if (!scopedBarberId) return appointments;
+    return appointments.filter((a) => a.barberId === scopedBarberId);
+  }, [appointments, scopedBarberId]);
+
   const metrics = useMemo(() => {
-    const active = appointments.filter((a) => a.status !== 'cancelada');
+    const active = scopedAppointments.filter((a) => a.status !== 'cancelada');
     const todayActive = active.filter((a) => a.date === todayISO);
-    const confirmedCount = appointments.filter((a) => a.status === 'confirmada').length;
+    const confirmedCount = scopedAppointments.filter((a) => a.status === 'confirmada').length;
     const todayEstimatedRevenue = todayActive.reduce((sum, appt) => sum + appt.price, 0);
 
     const countsByService: Record<string, number> = {};
@@ -161,16 +212,16 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
       todayEstimatedRevenue,
       topService,
     };
-  }, [appointments, todayISO]);
+  }, [scopedAppointments, todayISO]);
 
   const filteredAppointments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return appointments.filter((appt) => {
+    return scopedAppointments.filter((appt) => {
       if (dateScope === 'hoy' && appt.date !== todayISO) return false;
       if (dateScope === 'semana' && (appt.date < todayISO || appt.date > weekEndISO)) return false;
       if (dateScope === 'fecha' && appt.date !== filterDate) return false;
       if (statusFilter !== 'todas' && appt.status !== statusFilter) return false;
-      if (barberFilter !== 'ALL' && appt.barberId !== barberFilter) return false;
+      if (isOwner && barberFilter !== 'ALL' && appt.barberId !== barberFilter) return false;
       if (q) {
         const matchesName = appt.clientName.toLowerCase().includes(q);
         const matchesFolio = appt.folio.toLowerCase().includes(q);
@@ -181,10 +232,11 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
       return true;
     });
   }, [
-    appointments,
+    scopedAppointments,
     dateScope,
     filterDate,
     statusFilter,
+    isOwner,
     barberFilter,
     searchQuery,
     todayISO,
@@ -268,17 +320,74 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
-    if (pinInput.trim() === expectedPin) {
+    const enteredPin = pinInput.trim();
+    if (enteredPin === expectedPin) {
+      setPinAuthRole('owner');
+      setPinAuthBarber(headBarber);
       setUnlocked(true);
       setPinError('');
       setPinInput('');
       onNotify({
         type: 'success',
-        title: `Bienvenido, ${headBarber.handle}`,
+        title: `Bienvenido, ${headBarber.name}`,
         description: `Panel de control de ${studioProfile.businessName} activo.`,
       });
-    } else {
-      setPinError('PIN incorrecto para esta barbería.');
+      return;
+    }
+
+    const matchedMember = studioProfile.barbers.find(
+      (b) => b.active && b.pin && b.pin === enteredPin
+    );
+    if (matchedMember) {
+      const role =
+        matchedMember.accessRole === 'owner' ||
+        matchedMember.role === 'Jefe / Master Barber'
+          ? 'owner'
+          : 'barber';
+      setPinAuthRole(role);
+      setPinAuthBarber(matchedMember);
+      setUnlocked(true);
+      setPinError('');
+      setPinInput('');
+      onNotify({
+        type: 'success',
+        title: `Bienvenido, ${matchedMember.name}`,
+        description:
+          role === 'owner'
+            ? `Acceso de dueño en ${studioProfile.businessName}.`
+            : 'Viendo únicamente tus citas asignadas.',
+      });
+      return;
+    }
+
+    setPinError('PIN incorrecto para esta barbería.');
+  };
+
+  const handleConfirmAdminReschedule = async (apptId: string) => {
+    if (busyApptId) return;
+    setBusyApptId(apptId);
+    try {
+      const { appointment: updated, syncedToCloud } = await bookingService.rescheduleAppointment(
+        apptId,
+        reschedDate,
+        reschedTime
+      );
+      setReschedulingId(null);
+      onNotify({
+        type: 'success',
+        title: syncedToCloud
+          ? `✓ Cita ${updated.folio} reprogramada en la nube`
+          : `Cita ${updated.folio} reprogramada`,
+        description: `Nuevo turno: ${updated.date} a las ${formatTime12h(updated.time)}`,
+      });
+    } catch (err) {
+      onNotify({
+        type: 'error',
+        title: 'No se pudo reprogramar',
+        description: err instanceof Error ? err.message : 'Elige otro horario disponible.',
+      });
+    } finally {
+      setBusyApptId(null);
     }
   };
 
@@ -376,23 +485,39 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5"
-      role="dialog"
-      aria-modal="true"
+      className={
+        variant === 'page'
+          ? 'min-h-[84vh] bg-[#09090B] py-6 sm:py-10 px-3 sm:px-6'
+          : 'fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5'
+      }
+      role={variant === 'page' ? undefined : 'dialog'}
+      aria-modal={variant === 'page' ? undefined : true}
       aria-label="Panel de Control del Barbero"
     >
-      <div className="w-full max-w-5xl max-h-[92vh] rounded-2xl bg-[#121216] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden">
-        {/* Header Modal */}
-        <div className="px-5 py-4 bg-[#09090B] border-b border-[#D4AF37]/25 flex items-center justify-between gap-3">
+      <div
+        className={
+          variant === 'page'
+            ? 'w-full max-w-6xl mx-auto rounded-2xl bg-[#121216] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden'
+            : 'w-full max-w-5xl max-h-[92vh] rounded-2xl bg-[#121216] border border-[#D4AF37]/35 shadow-2xl flex flex-col overflow-hidden'
+        }
+      >
+        {/* Header Modal / Página */}
+        <div className="px-5 py-4 bg-[#09090B] border-b border-[#D4AF37]/25 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Shield className="w-5 h-5 text-[#D4AF37] shrink-0" />
             <div className="min-w-0">
               <h3 className="font-display text-lg sm:text-2xl font-bold uppercase text-[#F5EFE0] tracking-wider leading-none truncate">
-                {studioProfile.businessName} // {headBarber.handle}
+                {studioProfile.businessName} // {currentActorName}
               </h3>
               <p className="text-[11px] text-[#A1A1AA] mt-0.5 truncate">
-                Ruta: /b/{studioProfile.slug} •{' '}
-                {studioProfile.mode === 'barbershop' ? 'Barbería con Equipo' : 'Individual'}
+                Ruta: /{studioProfile.slug} •{' '}
+                {studioProfile.isSolo || studioProfile.mode === 'individual'
+                  ? 'Barbero Independiente'
+                  : 'Barbería con Equipo'}{' '}
+                •{' '}
+                <span className="text-[#D4AF37] font-semibold">
+                  {isOwner ? 'Owner / Admin' : 'Barbero (Mis citas)'}
+                </span>
               </p>
             </div>
           </div>
@@ -400,6 +525,16 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             {unlocked && (
               <>
+                {onNavigatePublic && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePublic(studioProfile.slug)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#D4AF37]/35 hover:border-[#D4AF37] text-xs font-semibold text-[#F3E5AB]"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Ver Página Pública</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleCopyShopLink}
@@ -412,22 +547,30 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setUnlocked(false)}
+                  onClick={() => {
+                    if (onLogout) {
+                      onLogout();
+                    } else {
+                      setUnlocked(false);
+                    }
+                  }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#18181D] border border-white/15 text-xs font-semibold text-[#E4E4E7] hover:text-white"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Bloquear</span>
+                  <span className="hidden sm:inline">{onLogout ? 'Cerrar Sesión' : 'Bloquear'}</span>
                 </button>
               </>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar panel"
-              className="p-2 rounded-lg bg-[#18181D] border border-white/15 text-[#A1A1AA] hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {variant !== 'page' && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Cerrar panel"
+                className="p-2 rounded-lg bg-[#18181D] border border-white/15 text-[#A1A1AA] hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -445,35 +588,41 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                 }`}
               >
                 <Calendar className="w-3.5 h-3.5" />
-                <span>Agenda y Calendarios</span>
+                <span>{isOwner ? 'Agenda y Calendarios' : 'Mis Citas y Bloqueos'}</span>
               </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('studio')}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
-                activeTab === 'studio'
-                  ? 'bg-gold-imperial text-[#09090B]'
-                  : 'bg-[#18181D] text-[#A1A1AA] hover:text-white'
-              }`}
-            >
-              <Store className="w-3.5 h-3.5" />
-              <span>
-                Equipo, Servicios y Galería ({countBarbershopPhotos(studioProfile)}/
-                {GALLERY_LIMITS.MAX_PHOTOS_PER_BARBERSHOP})
-              </span>
-            </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('theme')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
-                  activeTab === 'theme'
-                    ? 'bg-gold-imperial text-[#09090B]'
-                    : 'bg-[#18181D] text-[#A1A1AA] hover:text-white'
-                }`}
-              >
-                <Palette className="w-3.5 h-3.5" />
-                <span>Apariencia y Marca</span>
-              </button>
+
+              {isOwner && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('studio')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
+                      activeTab === 'studio'
+                        ? 'bg-gold-imperial text-[#09090B]'
+                        : 'bg-[#18181D] text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    <Store className="w-3.5 h-3.5" />
+                    <span>
+                      Equipo, Servicios y Galería ({countBarbershopPhotos(studioProfile)}/
+                      {GALLERY_LIMITS.MAX_PHOTOS_PER_BARBERSHOP})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('theme')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
+                      activeTab === 'theme'
+                        ? 'bg-gold-imperial text-[#09090B]'
+                        : 'bg-[#18181D] text-[#A1A1AA] hover:text-white'
+                    }`}
+                  >
+                    <Palette className="w-3.5 h-3.5" />
+                    <span>Apariencia y Marca</span>
+                  </button>
+                </>
+              )}
+
               <button
                 type="button"
                 onClick={() => setActiveTab('share')}
@@ -738,7 +887,7 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                 <form
                   onSubmit={handleAddBlock}
                   className={`grid gap-2.5 ${
-                    activeBarbers.length > 1 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+                    isOwner && activeBarbers.length > 1 ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
                   }`}
                 >
                   <input
@@ -760,7 +909,7 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                       </option>
                     ))}
                   </select>
-                  {activeBarbers.length > 1 && (
+                  {isOwner && activeBarbers.length > 1 && (
                     <select
                       value={blockBarberId}
                       onChange={(e) => setBlockBarberId(e.target.value)}
@@ -899,7 +1048,7 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                     ))}
                   </div>
 
-                  {studioProfile.mode === 'barbershop' && activeBarbers.length > 1 && (
+                  {isOwner && studioProfile.mode === 'barbershop' && activeBarbers.length > 1 && (
                     <select
                       aria-label="Filtrar por barbero"
                       value={barberFilter}
@@ -982,49 +1131,111 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <select
-                          aria-label={`Estado de cita ${appt.folio}`}
-                          disabled={busyApptId === appt.id}
-                          value={appt.status}
-                          onChange={(e) =>
-                            void handleStatusChange(appt.id, e.target.value as AppointmentStatus)
-                          }
-                          className="rounded-lg bg-[#18181D] border border-white/15 px-2.5 py-2 text-xs font-semibold text-white disabled:opacity-60"
-                        >
-                          <option value="pendiente">Pendiente</option>
-                          <option value="confirmada">Confirmada</option>
-                          <option value="completada">Completada</option>
-                          <option value="cancelada">Cancelada</option>
-                        </select>
-
-                        {appt.status !== 'completada' && (
-                          <button
-                            type="button"
+                      <div className="flex flex-col items-end gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Estado de cita ${appt.folio}`}
                             disabled={busyApptId === appt.id}
-                            onClick={() => void handleStatusChange(appt.id, 'completada')}
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-gold-imperial text-[#09090B] text-xs font-extrabold disabled:opacity-60"
-                            title="Marcar como completada"
+                            value={appt.status}
+                            onChange={(e) =>
+                              void handleStatusChange(appt.id, e.target.value as AppointmentStatus)
+                            }
+                            className="rounded-lg bg-[#18181D] border border-white/15 px-2.5 py-2 text-xs font-semibold text-white disabled:opacity-60"
                           >
-                            {busyApptId === appt.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            )}
-                            <span>Listo</span>
-                          </button>
-                        )}
+                            <option value="pendiente">Pendiente</option>
+                            <option value="confirmada">Confirmada</option>
+                            <option value="completada">Completada</option>
+                            <option value="cancelada">Cancelada</option>
+                          </select>
 
-                        <button
-                          type="button"
-                          disabled={busyApptId === appt.id}
-                          onClick={() => void handleDeleteAppointment(appt.id, appt.folio)}
-                          className="p-2 rounded-lg bg-[#18181D] hover:bg-white hover:text-[#09090B] text-[#A1A1AA] border border-white/15 transition-colors disabled:opacity-60"
-                          title="Eliminar registro"
-                          aria-label={`Eliminar cita ${appt.folio}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          {appt.status !== 'cancelada' && appt.status !== 'completada' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (reschedulingId === appt.id) {
+                                  setReschedulingId(null);
+                                } else {
+                                  setReschedulingId(appt.id);
+                                  setReschedDate(appt.date);
+                                  setReschedTime(appt.time);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#18181D] border border-[#D4AF37]/35 hover:border-[#D4AF37] text-[#F3E5AB] text-xs font-bold"
+                              title="Reprogramar fecha/hora"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Reprogramar</span>
+                            </button>
+                          )}
+
+                          {appt.status !== 'completada' && (
+                            <button
+                              type="button"
+                              disabled={busyApptId === appt.id}
+                              onClick={() => void handleStatusChange(appt.id, 'completada')}
+                              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-gold-imperial text-[#09090B] text-xs font-extrabold disabled:opacity-60"
+                              title="Marcar como completada"
+                            >
+                              {busyApptId === appt.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>Listo</span>
+                            </button>
+                          )}
+
+                          {isOwner && (
+                            <button
+                              type="button"
+                              disabled={busyApptId === appt.id}
+                              onClick={() => void handleDeleteAppointment(appt.id, appt.folio)}
+                              className="p-2 rounded-lg bg-[#18181D] hover:bg-white hover:text-[#09090B] text-[#A1A1AA] border border-white/15 transition-colors disabled:opacity-60"
+                              title="Eliminar registro"
+                              aria-label={`Eliminar cita ${appt.folio}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {reschedulingId === appt.id && (
+                          <div className="flex flex-wrap items-center gap-1.5 p-2 rounded-xl bg-[#18181D] border border-[#D4AF37]/40">
+                            <input
+                              type="date"
+                              min={todayISO}
+                              value={reschedDate}
+                              onChange={(e) => setReschedDate(e.target.value)}
+                              className="rounded-lg bg-[#09090B] border border-white/15 px-2 py-1 text-xs text-white"
+                            />
+                            <select
+                              value={reschedTime}
+                              onChange={(e) => setReschedTime(e.target.value)}
+                              className="rounded-lg bg-[#09090B] border border-white/15 px-2 py-1 text-xs text-white"
+                            >
+                              {STUDIO_CONFIG.schedule.timeSlots.map((slot) => (
+                                <option key={slot} value={slot}>
+                                  {formatTime12h(slot)}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              disabled={busyApptId === appt.id}
+                              onClick={() => void handleConfirmAdminReschedule(appt.id)}
+                              className="px-2.5 py-1 rounded-lg bg-gold-imperial text-[#09090B] text-xs font-extrabold disabled:opacity-60"
+                            >
+                              {busyApptId === appt.id ? 'Guardando...' : 'Guardar'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setReschedulingId(null)}
+                              className="px-2 py-1 rounded-lg bg-[#09090B] border border-white/15 text-[11px] text-[#A1A1AA]"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}

@@ -207,6 +207,8 @@ export const INITIAL_BARBERSHOPS: BarbershopProfile[] = [
   {
     slug: 'soberanos',
     mode: 'barbershop',
+    isSolo: false,
+    active: true,
     businessName: 'Soberanos Studio',
     sede: 'Santo Domingo Tehuantepec, Oaxaca, México',
     neighborhood: 'Barrio Laborio',
@@ -226,7 +228,10 @@ export const INITIAL_BARBERSHOPS: BarbershopProfile[] = [
         id: 'sob-jry',
         name: 'Jry Yael',
         handle: '@jry_yael',
+        phone: '9711492300',
+        pin: '2026',
         role: 'Jefe / Master Barber',
+        accessRole: 'owner',
         specialty: 'Skin Fade, Visagismo & Ritual Imperial',
         photoUrl:
           'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80',
@@ -239,7 +244,10 @@ export const INITIAL_BARBERSHOPS: BarbershopProfile[] = [
         id: 'sob-mateo',
         name: 'Mateo Villalobos',
         handle: '@mateo_fade',
+        phone: '9711492301',
+        pin: '1111',
         role: 'Barbero',
+        accessRole: 'barber',
         specialty: 'Low Drop Fade & Textura Tijera',
         photoUrl:
           'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&w=800&q=80',
@@ -252,7 +260,10 @@ export const INITIAL_BARBERSHOPS: BarbershopProfile[] = [
         id: 'sob-diego',
         name: 'Diego Castellanos',
         handle: '@diego_razor',
+        phone: '9711492302',
+        pin: '2222',
         role: 'Barbero',
+        accessRole: 'barber',
         specialty: 'Barba Clásica, Taper & Toalla Caliente',
         photoUrl:
           'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=800&q=80',

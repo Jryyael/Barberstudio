@@ -126,17 +126,22 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
 
   const handleModeChange = (nextMode: StudioMode) => {
     setDraft((prev) => {
+      const nextIsSolo = nextMode === 'individual';
       if (mode === 'edit' && nextMode === 'barbershop' && prev.barbers.length < 2) {
         return {
           ...prev,
           mode: nextMode,
+          isSolo: false,
           barbers: [
             prev.barbers[0],
             {
-              id: 'barber-aux-1',
+              id: `barber-${Date.now().toString(36)}`,
               name: 'Barbero Auxiliar 1',
               handle: '@barber_team1',
+              phone: '',
+              pin: '',
               role: 'Barbero',
+              accessRole: 'barber',
               specialty: 'Taper, Crop & Perfilado',
               photoUrl: totalPhotosUsed < maxPhotos ? DEFAULT_PLACEHOLDER_IMAGES.barberPortrait : '',
               active: true,
@@ -147,7 +152,7 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
           ],
         };
       }
-      return { ...prev, mode: nextMode };
+      return { ...prev, mode: nextMode, isSolo: nextIsSolo };
     });
   };
 
@@ -235,13 +240,17 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
     setDraft((prev) => ({
       ...prev,
       mode: 'barbershop',
+      isSolo: false,
       barbers: [
         ...prev.barbers,
         {
           id: `barber-${Date.now().toString(36)}`,
           name: `Barbero ${nextNum}`,
           handle: `@barber_${nextNum}`,
+          phone: '',
+          pin: '',
           role: 'Barbero',
+          accessRole: 'barber',
           specialty: 'Fade Clásico & Barba',
           photoUrl: canAttachDefaultPhoto ? DEFAULT_PLACEHOLDER_IMAGES.barberPortrait : '',
           active: true,
@@ -994,6 +1003,40 @@ export const StudioSetupForm: React.FC<StudioSetupFormProps> = ({
                               : 'O pega URL de retrato (https://...)'
                           }
                           className="w-full rounded-lg bg-[#09090B] border border-white/15 px-2.5 py-1.5 text-xs text-[#E4E4E7]"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Acceso SaaS /login por barbero (Teléfono 10 dígitos + PIN 4 dígitos) */}
+                    <div className="grid sm:grid-cols-12 gap-2">
+                      <div className="sm:col-span-6">
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={12}
+                          value={formatPhone10((member.phone || '').replace(/\D/g, '').slice(0, 10))}
+                          onChange={(e) =>
+                            updateBarber(idx, {
+                              phone: e.target.value.replace(/\D/g, '').slice(0, 10),
+                            })
+                          }
+                          placeholder="Tel acceso /login (10 dígitos)"
+                          className="w-full rounded-lg bg-[#09090B] border border-white/15 px-2.5 py-1.5 text-xs text-white font-mono"
+                        />
+                      </div>
+                      <div className="sm:col-span-6">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={member.pin || ''}
+                          onChange={(e) =>
+                            updateBarber(idx, {
+                              pin: e.target.value.replace(/\D/g, '').slice(0, 4),
+                            })
+                          }
+                          placeholder="PIN barbero (4 dígitos)"
+                          className="w-full rounded-lg bg-[#09090B] border border-white/15 px-2.5 py-1.5 text-xs text-white font-mono"
                         />
                       </div>
                     </div>

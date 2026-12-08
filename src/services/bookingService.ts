@@ -54,8 +54,12 @@ const STORAGE_KEYS = {
 export const BOOKING_SYNC_EVENT = 'barberstudio:booking-sync';
 
 interface DbBarbershopRow {
+  id?: string | null;
   slug: string;
   mode: string | null;
+  name?: string | null;
+  is_solo?: boolean | null;
+  active?: boolean | null;
   business_name: string | null;
   sede: string | null;
   neighborhood: string | null;
@@ -75,12 +79,16 @@ interface DbBarbershopRow {
 
 interface DbBarberRow {
   id: string;
+  barbershop_id?: string | null;
   barbershop_slug: string;
   name: string;
   handle: string;
+  phone?: string | null;
+  pin?: string | null;
   role: string;
   specialty: string;
   photo_url: string | null;
+  avatar_url?: string | null;
   active: boolean;
   open_hour: number | null;
   close_hour: number | null;
@@ -183,9 +191,14 @@ function generateUniqueFolio(existing: Appointment[]): string {
 }
 
 function mapProfileToDbShop(profile: BarbershopProfile): DbBarbershopRow {
+  const isSolo = Boolean(profile.isSolo ?? profile.mode === 'individual');
   return {
+    ...(profile.id ? { id: profile.id } : {}),
     slug: profile.slug,
-    mode: profile.mode,
+    mode: isSolo ? 'individual' : 'barbershop',
+    name: profile.businessName,
+    is_solo: isSolo,
+    active: profile.active !== false,
     business_name: profile.businessName,
     sede: profile.sede,
     neighborhood: profile.neighborhood || null,
@@ -207,16 +220,29 @@ function mapProfileToDbShop(profile: BarbershopProfile): DbBarbershopRow {
 function mapBarberToDbRow(
   slug: string,
   barber: BarberMember,
-  sortOrder: number
+  sortOrder: number,
+  barbershopId?: string
 ): DbBarberRow {
+  const cleanPhone = (barber.phone || '').replace(/\D/g, '').slice(0, 10);
+  const cleanPin = (barber.pin || '').replace(/\D/g, '').slice(0, 4);
+  const isOwner =
+    barber.accessRole === 'owner' ||
+    barber.role === 'Jefe / Master Barber' ||
+    sortOrder === 0;
   return {
     id: barber.id,
+    ...(barbershopId || barber.barbershopId
+      ? { barbershop_id: barbershopId || barber.barbershopId }
+      : {}),
     barbershop_slug: slug,
     name: barber.name,
     handle: barber.handle,
-    role: barber.role,
+    phone: cleanPhone || null,
+    pin: cleanPin || null,
+    role: isOwner ? 'owner' : 'barber',
     specialty: barber.specialty,
     photo_url: barber.photoUrl || null,
+    avatar_url: barber.photoUrl || null,
     active: barber.active,
     open_hour: barber.openHour ?? 10,
     close_hour: barber.closeHour ?? 20,
@@ -325,20 +351,28 @@ function mapDbRowsToProfiles(
 ): BarbershopProfile[] {
   return shopRows.map((shop) => {
     const shopBarbers: BarberMember[] = barberRows
-      .filter((b) => b.barbershop_slug === shop.slug)
+      .filter((b) => b.barbershop_slug === shop.slug || (shop.id && b.barbershop_id === shop.id))
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
-      .map((b) => ({
-        id: b.id,
-        name: b.name,
-        handle: b.handle,
-        role: (b.role === 'Jefe / Master Barber' ? 'Jefe / Master Barber' : 'Barbero') as BarberRole,
-        specialty: b.specialty,
-        photoUrl: b.photo_url || undefined,
-        active: Boolean(b.active),
-        openHour: b.open_hour ?? 10,
-        closeHour: b.close_hour ?? 20,
-        closedWeekdays: Array.isArray(b.closed_weekdays) ? b.closed_weekdays : [0],
-      }));
+      .map((b, idx) => {
+        const isOwner =
+          b.role === 'owner' || b.role === 'Jefe / Master Barber' || idx === 0;
+        return {
+          id: b.id,
+          barbershopId: b.barbershop_id || shop.id || undefined,
+          name: b.name,
+          handle: b.handle,
+          phone: b.phone || undefined,
+          pin: b.pin || undefined,
+          role: (isOwner ? 'Jefe / Master Barber' : 'Barbero') as BarberRole,
+          accessRole: isOwner ? 'owner' : 'barber',
+          specialty: b.specialty,
+          photoUrl: b.avatar_url || b.photo_url || undefined,
+          active: Boolean(b.active),
+          openHour: b.open_hour ?? 10,
+          closeHour: b.close_hour ?? 20,
+          closedWeekdays: Array.isArray(b.closed_weekdays) ? b.closed_weekdays : [0],
+        };
+      });
 
     const shopServices: BarberService[] = serviceRows
       .filter((s) => s.barbershop_slug === shop.slug)
@@ -358,10 +392,15 @@ function mapDbRowsToProfiles(
         excludedExtraIds: Array.isArray(s.excluded_extra_ids) ? s.excluded_extra_ids : undefined,
       }));
 
+    const isSolo = Boolean(shop.is_solo ?? shop.mode === 'individual');
+
     return normalizeBarbershopProfile({
+      id: shop.id || undefined,
       slug: shop.slug,
-      mode: shop.mode === 'barbershop' ? 'barbershop' : 'individual',
-      businessName: shop.business_name || undefined,
+      mode: isSolo ? 'individual' : 'barbershop',
+      isSolo,
+      active: typeof shop.active === 'boolean' ? shop.active : true,
+      businessName: shop.name || shop.business_name || undefined,
       sede: shop.sede || undefined,
       neighborhood: shop.neighborhood || undefined,
       address: shop.address || undefined,
@@ -453,9 +492,9 @@ export function formatInstagramHandle(handleOrUrl: string): string {
 
 export function buildBarbershopShareUrl(slug: string): string {
   if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}/b/${slug}`;
+    return `${window.location.origin}/${slug}`;
   }
-  return `/b/${slug}`;
+  return `/${slug}`;
 }
 
 function normalizeBarbershopProfile(raw: Partial<BarbershopProfile>): BarbershopProfile {
@@ -476,10 +515,15 @@ function normalizeBarbershopProfile(raw: Partial<BarbershopProfile>): Barbershop
     resolveCoordinatesFromQuery(`${raw.neighborhood || ''} ${raw.address || ''}`).coords;
 
   const cleanPin = (raw.adminPin || STUDIO_CONFIG.barberAdminPin).replace(/\D/g, '').slice(0, 4);
+  const isSolo = Boolean(raw.isSolo ?? raw.mode === 'individual');
+  const studioDigits = (raw.phoneDisplay || '').replace(/\D/g, '').slice(0, 10);
 
   return {
+    ...(raw.id ? { id: raw.id } : {}),
     slug: cleanSlug,
-    mode: raw.mode === 'barbershop' ? 'barbershop' : 'individual',
+    mode: isSolo ? 'individual' : 'barbershop',
+    isSolo,
+    active: typeof raw.active === 'boolean' ? raw.active : true,
     businessName: raw.businessName?.trim() || DEFAULT_BARBERSHOP_PROFILE.businessName,
     sede: raw.sede?.trim() || DEFAULT_BARBERSHOP_PROFILE.sede,
     neighborhood: raw.neighborhood?.trim() || undefined,
@@ -500,18 +544,35 @@ function normalizeBarbershopProfile(raw: Partial<BarbershopProfile>): Barbershop
         ? parseInstagramInput(raw.studioInstagram).storedValue
         : '',
     adminPin: cleanPin.length === 4 ? cleanPin : STUDIO_CONFIG.barberAdminPin,
-    barbers: rawBarbers.map((b, idx) => ({
-      id: b.id || `barber-${idx + 1}`,
-      name: b.name?.trim() || (idx === 0 ? STUDIO_CONFIG.barberName : `Barbero ${idx + 1}`),
-      handle: b.handle?.trim() || `@barbero${idx + 1}`,
-      role: idx === 0 || b.role === 'Jefe / Master Barber' ? 'Jefe / Master Barber' : 'Barbero',
-      specialty: b.specialty?.trim() || 'Fade & Barba',
-      photoUrl: b.photoUrl?.trim() || DEFAULT_PLACEHOLDER_IMAGES.barberPortrait,
-      active: typeof b.active === 'boolean' ? b.active : true,
-      openHour: typeof b.openHour === 'number' ? b.openHour : 10,
-      closeHour: typeof b.closeHour === 'number' ? b.closeHour : 20,
-      closedWeekdays: Array.isArray(b.closedWeekdays) ? b.closedWeekdays : [0],
-    })),
+    barbers: rawBarbers.map((b, idx) => {
+      const isOwner =
+        b.accessRole === 'owner' || b.role === 'Jefe / Master Barber' || idx === 0;
+      const bPhone = (b.phone || '').replace(/\D/g, '').slice(0, 10);
+      const bPin = (b.pin || '').replace(/\D/g, '').slice(0, 4);
+      return {
+        id: b.id || `barber-${idx + 1}`,
+        barbershopId: b.barbershopId || raw.id,
+        name: b.name?.trim() || (idx === 0 ? STUDIO_CONFIG.barberName : `Barbero ${idx + 1}`),
+        handle: b.handle?.trim() || `@barbero${idx + 1}`,
+        phone: bPhone || (idx === 0 && studioDigits.length === 10 ? studioDigits : undefined),
+        pin:
+          bPin.length === 4
+            ? bPin
+            : idx === 0
+            ? cleanPin.length === 4
+              ? cleanPin
+              : STUDIO_CONFIG.barberAdminPin
+            : undefined,
+        role: isOwner ? 'Jefe / Master Barber' : 'Barbero',
+        accessRole: isOwner ? 'owner' : 'barber',
+        specialty: b.specialty?.trim() || 'Fade & Barba',
+        photoUrl: b.photoUrl?.trim() || DEFAULT_PLACEHOLDER_IMAGES.barberPortrait,
+        active: typeof b.active === 'boolean' ? b.active : true,
+        openHour: typeof b.openHour === 'number' ? b.openHour : 10,
+        closeHour: typeof b.closeHour === 'number' ? b.closeHour : 20,
+        closedWeekdays: Array.isArray(b.closedWeekdays) ? b.closedWeekdays : [0],
+      };
+    }),
     services: rawServices.map((s) => ({
       ...s,
       price: Math.max(0, Number(s.price) || 0),
@@ -763,27 +824,48 @@ async function resolveUniqueSlug(baseSlug: string, existingLocal: BarbershopProf
   return `${baseSlug}-${suffix}`;
 }
 
-async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<void> {
-  if (!isSupabaseConfigured() || !supabase) return;
+const OPTIONAL_SHOP_COLS = [
+  'id',
+  'name',
+  'is_solo',
+  'active',
+  'google_maps_url',
+  'theme_config',
+] as const;
 
-  const dbRow = mapProfileToDbShop(profile);
-  let shopRes = await supabase.from('barbershops').upsert(dbRow, { onConflict: 'slug' });
-  if (
-    shopRes.error &&
-    (shopRes.error.message.includes('google_maps_url') ||
-      shopRes.error.message.includes('theme_config'))
-  ) {
-    const fallbackRow: Record<string, unknown> = { ...dbRow };
-    if (shopRes.error.message.includes('google_maps_url')) {
-      delete fallbackRow.google_maps_url;
+const OPTIONAL_BARBER_COLS = ['barbershop_id', 'phone', 'pin', 'avatar_url'] as const;
+
+async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<BarbershopProfile> {
+  if (!isSupabaseConfigured() || !supabase) return profile;
+
+  let shopPayload: Record<string, unknown> = { ...mapProfileToDbShop(profile) };
+  let persistedShopId: string | undefined = profile.id;
+
+  for (let attempt = 0; attempt <= OPTIONAL_SHOP_COLS.length; attempt++) {
+    const res = await supabase
+      .from('barbershops')
+      .upsert(shopPayload, { onConflict: 'slug' })
+      .select('slug, id')
+      .maybeSingle();
+
+    if (!res.error) {
+      if (res.data && typeof (res.data as { id?: string }).id === 'string') {
+        persistedShopId = (res.data as { id: string }).id;
+      }
+      break;
     }
-    if (shopRes.error.message.includes('theme_config')) {
-      delete fallbackRow.theme_config;
+
+    const msg = res.error.message;
+    const missingCol = OPTIONAL_SHOP_COLS.find(
+      (col) => col in shopPayload && msg.includes(col)
+    );
+    if (missingCol) {
+      const nextPayload = { ...shopPayload };
+      delete nextPayload[missingCol];
+      shopPayload = nextPayload;
+      continue;
     }
-    shopRes = await supabase.from('barbershops').upsert(fallbackRow, { onConflict: 'slug' });
-  }
-  if (shopRes.error) {
-    throw new Error(shopRes.error.message);
+    throw new Error(msg);
   }
 
   const barberIds = profile.barbers.map((b) => b.id);
@@ -800,10 +882,29 @@ async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<
   }
 
   if (profile.barbers.length > 0) {
-    const barberRows = profile.barbers.map((b, idx) => mapBarberToDbRow(profile.slug, b, idx));
-    const barberRes = await supabase.from('barbers').upsert(barberRows, { onConflict: 'id' });
-    if (barberRes.error) {
-      throw new Error(barberRes.error.message);
+    let barberPayloads: Record<string, unknown>[] = profile.barbers.map((b, idx) => ({
+      ...mapBarberToDbRow(profile.slug, b, idx, persistedShopId),
+    }));
+
+    for (let attempt = 0; attempt <= OPTIONAL_BARBER_COLS.length; attempt++) {
+      const barberRes = await supabase
+        .from('barbers')
+        .upsert(barberPayloads, { onConflict: 'id' });
+      if (!barberRes.error) break;
+
+      const msg = barberRes.error.message;
+      const missingCol = OPTIONAL_BARBER_COLS.find(
+        (col) => barberPayloads.some((r) => col in r) && msg.includes(col)
+      );
+      if (missingCol) {
+        barberPayloads = barberPayloads.map((row) => {
+          const next = { ...row };
+          delete next[missingCol];
+          return next;
+        });
+        continue;
+      }
+      throw new Error(msg);
     }
   }
 
@@ -829,6 +930,14 @@ async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<
       throw new Error(svcRes.error.message);
     }
   }
+
+  return persistedShopId
+    ? {
+        ...profile,
+        id: persistedShopId,
+        barbers: profile.barbers.map((b) => ({ ...b, barbershopId: persistedShopId })),
+      }
+    : profile;
 }
 
 export interface SlotAvailability {
@@ -1078,14 +1187,15 @@ export const bookingService = {
     validateBarbershopProfile(normalized);
 
     let syncedToCloud = false;
+    let savedProfile = normalized;
     if (isSupabaseConfigured() && supabase) {
-      await syncShopRelationsInSupabase(normalized);
+      savedProfile = await syncShopRelationsInSupabase(normalized);
       syncedToCloud = true;
     }
 
-    const next = [...existing, normalized];
+    const next = [...existing, savedProfile];
     safeWriteJSON(STORAGE_KEYS.BARBERSHOPS, next);
-    return { profile: normalized, syncedToCloud };
+    return { profile: savedProfile, syncedToCloud };
   },
 
   async updateBarbershop(profile: BarbershopProfile): Promise<{
@@ -1104,18 +1214,19 @@ export const bookingService = {
     validateBarbershopProfile(normalized);
 
     let syncedToCloud = false;
+    let savedProfile = normalized;
     if (isSupabaseConfigured() && supabase) {
-      await syncShopRelationsInSupabase(normalized);
+      savedProfile = await syncShopRelationsInSupabase(normalized);
       syncedToCloud = true;
     }
 
-    const exists = existing.some((b) => b.slug === normalized.slug);
+    const exists = existing.some((b) => b.slug === savedProfile.slug);
     const next = exists
-      ? existing.map((b) => (b.slug === normalized.slug ? normalized : b))
-      : [...existing, normalized];
+      ? existing.map((b) => (b.slug === savedProfile.slug ? savedProfile : b))
+      : [...existing, savedProfile];
 
     safeWriteJSON(STORAGE_KEYS.BARBERSHOPS, next);
-    return { profile: normalized, syncedToCloud };
+    return { profile: savedProfile, syncedToCloud };
   },
 
   async updateThemeConfig(

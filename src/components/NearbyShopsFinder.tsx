@@ -364,7 +364,7 @@ export const NearbyShopsFinder: React.FC<NearbyShopsFinderProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onNavigate(`/b/${shop.slug}${targetHash}`)}
+                  onClick={() => onNavigate(`/${shop.slug}${targetHash}`)}
                   className="gold-shimmer w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-gold-imperial text-[#09090B] text-xs sm:text-sm font-extrabold transition-transform active:scale-[0.98]"
                 >
                   <CalendarCheck className="w-4 h-4 relative z-10" />

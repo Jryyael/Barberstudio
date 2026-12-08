@@ -3,18 +3,35 @@ export type AppointmentStatus = 'pendiente' | 'confirmada' | 'completada' | 'can
 export type StudioMode = 'individual' | 'barbershop';
 
 export type BarberRole = 'Jefe / Master Barber' | 'Barbero';
+export type BarberAccessRole = 'owner' | 'barber';
 
 export interface BarberMember {
   id: string;
+  barbershopId?: string;
   name: string;
   handle: string;
+  phone?: string; // 10 dígitos para acceso en /login
+  pin?: string; // 4 dígitos para acceso en /login
   role: BarberRole;
+  accessRole?: BarberAccessRole;
   specialty: string;
   photoUrl?: string;
   active: boolean;
   openHour?: number; // ej. 10
   closeHour?: number; // ej. 20
   closedWeekdays?: number[]; // ej. [0]
+}
+
+export interface SaasSession {
+  barberId: string;
+  barberName: string;
+  barberPhone: string;
+  role: BarberAccessRole;
+  barbershopId?: string;
+  barbershopSlug: string;
+  barbershopName: string;
+  isSolo: boolean;
+  loggedInAt: string;
 }
 
 export interface ServiceExtra {
@@ -57,8 +74,11 @@ export interface ThemeConfig {
 }
 
 export interface BarbershopProfile {
+  id?: string;
   slug: string;
   mode: StudioMode;
+  isSolo?: boolean;
+  active?: boolean;
   businessName: string;
   sede: string;
   neighborhood?: string;

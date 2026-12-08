@@ -5,6 +5,7 @@ import {
   Copy,
   Crown,
   Home,
+  Lock,
   Menu,
   Scissors,
   Store,
@@ -14,13 +15,14 @@ import {
 import { STUDIO_CONFIG } from '../config/services';
 import { useTheme } from '../context/ThemeProvider';
 import { buildBarbershopShareUrl, getHeadBarber } from '../services/bookingService';
-import type { BarbershopProfile, ToastMessage } from '../types';
+import type { BarbershopProfile, SaasSession, ToastMessage } from '../types';
 import { SmartImage } from './SmartImage';
 
 interface NavbarProps {
-  routeType: 'home' | 'shop' | 'client';
+  routeType: 'home' | 'shop' | 'client' | 'login' | 'register' | 'panel';
   stampsCount: number;
   studioProfile?: BarbershopProfile;
+  saasSession?: SaasSession | null;
   onNavigate: (path: string) => void;
   onJumpToBooking?: () => void;
   onOpenRegister?: () => void;
@@ -39,6 +41,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   routeType,
   stampsCount,
   studioProfile,
+  saasSession,
   onNavigate,
   onJumpToBooking,
   onOpenRegister,
@@ -105,10 +108,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </span>
             <span className="text-[10px] uppercase tracking-[0.15em] text-[#A1A1AA] block truncate mt-0.5">
-              {routeType === 'shop' && studioProfile && headBarber
+              {(routeType === 'shop' || routeType === 'panel') && studioProfile && headBarber
                 ? `${effectiveTheme.slogan || studioProfile.sede} • ${headBarber.handle}`
                 : routeType === 'client'
                 ? 'Portal de Clientes'
+                : routeType === 'login'
+                ? 'Acceso Barberos'
+                : routeType === 'register'
+                ? 'Alta Multi-Tenant'
                 : 'Plataforma Imperial'}
             </span>
           </div>
@@ -151,6 +158,16 @@ export const Navbar: React.FC<NavbarProps> = ({
               className="text-xs font-semibold uppercase tracking-[0.14em] text-[#A1A1AA] hover:text-[#F3E5AB] transition-colors"
             >
               Portal Clientes
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onNavigate(saasSession ? `/${saasSession.barbershopSlug}/panel` : '/login')
+              }
+              className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#F3E5AB] hover:text-white transition-colors"
+            >
+              <Lock className="w-3.5 h-3.5 text-[#D4AF37]" />
+              <span>{saasSession ? 'Mi Panel' : 'Acceso Barberos'}</span>
             </button>
           </nav>
         )}
@@ -225,7 +242,10 @@ export const Navbar: React.FC<NavbarProps> = ({
             </>
           )}
 
-          {routeType === 'client' && (
+          {(routeType === 'client' ||
+            routeType === 'login' ||
+            routeType === 'register' ||
+            routeType === 'panel') && (
             <button
               type="button"
               onClick={() => {
@@ -309,10 +329,23 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 Soy Cliente / Explorar
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  onNavigate(saasSession ? `/${saasSession.barbershopSlug}/panel` : '/login');
+                }}
+                className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold uppercase tracking-wider text-[#E4E4E7] hover:bg-[#121216]"
+              >
+                {saasSession ? 'Ir a Mi Panel' : 'Acceso Barberos (/login)'}
+              </button>
             </>
           )}
 
-          {routeType === 'client' && (
+          {(routeType === 'client' ||
+            routeType === 'login' ||
+            routeType === 'register' ||
+            routeType === 'panel') && (
             <button
               type="button"
               onClick={() => {

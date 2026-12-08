@@ -85,7 +85,8 @@ export const SoberanosBooking: React.FC<SoberanosBookingProps> = ({
   const todayISO = getLocalTodayISO();
   const headBarber = getHeadBarber(studioProfile);
   const activeBarbers = getActiveBarbers(studioProfile);
-  const hasTeamSelector = studioProfile.mode === 'barbershop' && activeBarbers.length > 1;
+  const isSoloShop = Boolean(studioProfile.isSolo || studioProfile.mode === 'individual');
+  const hasTeamSelector = !isSoloShop && activeBarbers.length > 1;
 
   const availableDates = useMemo(() => {
     const dates: string[] = [];
