@@ -40,6 +40,22 @@ export interface BarberService {
   excludedExtraIds?: string[];
 }
 
+export interface ThemeConfig {
+  primaryColor: string;
+  secondaryColor: string;
+  backgroundColor: string;
+  surfaceColor: string;
+  textColor: string;
+  fontHeading: string;
+  fontBody: string;
+  borderRadius: string;
+  heroTitle: string;
+  heroSubtitle: string;
+  slogan?: string;
+  logoUrl: string;
+  heroImageUrl: string;
+}
+
 export interface BarbershopProfile {
   slug: string;
   mode: StudioMode;
@@ -50,6 +66,7 @@ export interface BarbershopProfile {
   googleMapsUrl?: string;
   coverImage?: string;
   logoImage?: string;
+  themeConfig?: ThemeConfig;
   coordinates?: {
     lat: number;
     lng: number;

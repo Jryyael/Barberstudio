@@ -2,6 +2,21 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --brand-primary: #d4af37;
+  --brand-primary-rgb: 212, 175, 55;
+  --brand-primary-contrast: #09090b;
+  --brand-secondary: #18181b;
+  --brand-secondary-rgb: 24, 24, 27;
+  --brand-bg: #09090b;
+  --brand-surface: #121215;
+  --brand-text: #fafafa;
+  --brand-text-rgb: 250, 250, 250;
+  --brand-radius: 0.75rem;
+  --font-heading: 'Oswald', sans-serif;
+  --font-body: 'Inter', sans-serif;
+}
+
 @layer base {
   html,
   body {
@@ -102,50 +117,61 @@
       radial-gradient(ellipse 55% 45% at 85% 80%, rgba(243, 229, 171, 0.055), transparent 65%);
   }
 
-  /* Grecas helénicas doradas y filigrana clásica */
+  /* Grecas helénicas y filigrana clásica conectadas a --brand-primary */
   .gold-meander {
     height: 4px;
     background-image: repeating-linear-gradient(
       90deg,
-      #d4af37 0px,
-      #d4af37 12px,
+      var(--brand-primary) 0px,
+      var(--brand-primary) 12px,
       transparent 12px,
       transparent 16px,
-      rgba(243, 229, 171, 0.55) 16px,
-      rgba(243, 229, 171, 0.55) 20px,
+      rgba(var(--brand-primary-rgb), 0.55) 16px,
+      rgba(var(--brand-primary-rgb), 0.55) 20px,
       transparent 20px,
       transparent 26px
     );
-    box-shadow: 0 0 12px rgba(212, 175, 55, 0.25);
+    box-shadow: 0 0 12px rgba(var(--brand-primary-rgb), 0.25);
   }
 
   .gold-filigree-border {
-    border-color: rgba(212, 175, 55, 0.28);
+    border-color: rgba(var(--brand-primary-rgb), 0.28);
     box-shadow:
-      inset 0 1px 0 rgba(243, 229, 171, 0.14),
+      inset 0 1px 0 rgba(var(--brand-primary-rgb), 0.14),
       0 18px 42px -14px rgba(0, 0, 0, 0.9);
   }
 
   .doric-fluting {
     background-image: repeating-linear-gradient(
       90deg,
-      rgba(212, 175, 55, 0.035) 0px,
-      rgba(212, 175, 55, 0.035) 1px,
+      rgba(var(--brand-primary-rgb), 0.035) 0px,
+      rgba(var(--brand-primary-rgb), 0.035) 1px,
       transparent 1px,
       transparent 18px
     );
   }
 
-  /* Degradado imperial en oro antiguo */
+  /* Degradado dinámico de marca */
   .text-gold-gradient,
   .text-marble-gradient {
-    background: linear-gradient(135deg, #f3e5ab 0%, #d4af37 50%, #aa7c11 100%);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--brand-primary) 72%, white) 0%,
+      var(--brand-primary) 55%,
+      color-mix(in srgb, var(--brand-primary) 78%, black) 100%
+    );
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
 
   .bg-gold-imperial {
-    background: linear-gradient(135deg, #f3e5ab 0%, #d4af37 52%, #aa7c11 100%);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--brand-primary) 82%, white) 0%,
+      var(--brand-primary) 55%,
+      color-mix(in srgb, var(--brand-primary) 82%, black) 100%
+    );
+    color: var(--brand-primary-contrast);
   }
 
   /* Destello de brillo dorado animado en botones de acción */
@@ -193,4 +219,62 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+}
+
+/* Motor White-Label por barbería (/b/:slug): aplica colores, fuentes y radio dinámicos */
+[data-themed-shop='true'] {
+  background-color: var(--brand-bg);
+  color: var(--brand-text);
+  font-family: var(--font-body);
+}
+
+[data-themed-shop='true'] .font-display,
+[data-themed-shop='true'] .font-heading {
+  font-family: var(--font-heading);
+}
+
+[data-themed-shop='true'] .bg-\[\#09090B\],
+[data-themed-shop='true'] .bg-\[\#0D0D11\],
+[data-themed-shop='true'] .bg-roman-relief {
+  background-color: var(--brand-bg);
+}
+
+[data-themed-shop='true'] .bg-\[\#121216\],
+[data-themed-shop='true'] .bg-\[\#121216\]\/95,
+[data-themed-shop='true'] .bg-\[\#121216\]\/90 {
+  background-color: var(--brand-surface);
+}
+
+[data-themed-shop='true'] .bg-\[\#18181D\],
+[data-themed-shop='true'] .bg-\[\#141418\]\/90 {
+  background-color: var(--brand-secondary);
+}
+
+[data-themed-shop='true'] .text-\[\#D4AF37\] {
+  color: var(--brand-primary);
+}
+
+[data-themed-shop='true'] .text-\[\#F5EFE0\],
+[data-themed-shop='true'] .text-\[\#F3E5AB\] {
+  color: var(--brand-text);
+}
+
+[data-themed-shop='true'] .bg-gold-imperial,
+[data-themed-shop='true'] .bg-gold-imperial.text-\[\#09090B\] {
+  color: var(--brand-primary-contrast);
+}
+
+[data-themed-shop='true'] .border-\[\#D4AF37\]\/20,
+[data-themed-shop='true'] .border-\[\#D4AF37\]\/25,
+[data-themed-shop='true'] .border-\[\#D4AF37\]\/30,
+[data-themed-shop='true'] .border-\[\#D4AF37\]\/35,
+[data-themed-shop='true'] .border-\[\#D4AF37\]\/45,
+[data-themed-shop='true'] .border-\[\#D4AF37\] {
+  border-color: rgba(var(--brand-primary-rgb), 0.38);
+}
+
+[data-themed-shop='true'] .rounded-3xl,
+[data-themed-shop='true'] .rounded-2xl,
+[data-themed-shop='true'] .rounded-xl {
+  border-radius: var(--brand-radius);
 }

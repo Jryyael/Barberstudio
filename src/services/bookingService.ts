@@ -10,6 +10,7 @@ import {
   getServiceById,
   slugifyBarbershopName,
 } from '../config/services';
+import { normalizeThemeConfig } from '../config/themes';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   Appointment,
@@ -23,6 +24,7 @@ import type {
   LoyaltyState,
   ServiceExtra,
   StudioProfile,
+  ThemeConfig,
 } from '../types';
 import {
   addDaysISO,
@@ -61,6 +63,7 @@ interface DbBarbershopRow {
   google_maps_url?: string | null;
   cover_image: string | null;
   logo_image: string | null;
+  theme_config?: Partial<ThemeConfig> | null;
   lat: number | null;
   lng: number | null;
   popularity_score: number | null;
@@ -190,6 +193,7 @@ function mapProfileToDbShop(profile: BarbershopProfile): DbBarbershopRow {
     google_maps_url: profile.googleMapsUrl || null,
     cover_image: profile.coverImage || DEFAULT_PLACEHOLDER_IMAGES.coverImage,
     logo_image: profile.logoImage || DEFAULT_PLACEHOLDER_IMAGES.logoImage,
+    theme_config: normalizeThemeConfig(profile.themeConfig, profile),
     lat: profile.coordinates?.lat ?? null,
     lng: profile.coordinates?.lng ?? null,
     popularity_score: profile.popularityScore ?? 80,
@@ -364,6 +368,7 @@ function mapDbRowsToProfiles(
       googleMapsUrl: shop.google_maps_url || undefined,
       coverImage: shop.cover_image || undefined,
       logoImage: shop.logo_image || undefined,
+      themeConfig: shop.theme_config ? normalizeThemeConfig(shop.theme_config) : undefined,
       coordinates:
         typeof shop.lat === 'number' && typeof shop.lng === 'number'
           ? { lat: shop.lat, lng: shop.lng }
@@ -482,6 +487,11 @@ function normalizeBarbershopProfile(raw: Partial<BarbershopProfile>): Barbershop
     googleMapsUrl: raw.googleMapsUrl?.trim() || undefined,
     coverImage: raw.coverImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.coverImage,
     logoImage: raw.logoImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.logoImage,
+    themeConfig: normalizeThemeConfig(raw.themeConfig, {
+      businessName: raw.businessName?.trim() || DEFAULT_BARBERSHOP_PROFILE.businessName,
+      coverImage: raw.coverImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.coverImage,
+      logoImage: raw.logoImage?.trim() || DEFAULT_PLACEHOLDER_IMAGES.logoImage,
+    }),
     coordinates: resolvedCoords,
     popularityScore: typeof raw.popularityScore === 'number' ? raw.popularityScore : 80,
     phoneDisplay: raw.phoneDisplay?.trim() || DEFAULT_BARBERSHOP_PROFILE.phoneDisplay,
@@ -758,8 +768,18 @@ async function syncShopRelationsInSupabase(profile: BarbershopProfile): Promise<
 
   const dbRow = mapProfileToDbShop(profile);
   let shopRes = await supabase.from('barbershops').upsert(dbRow, { onConflict: 'slug' });
-  if (shopRes.error && shopRes.error.message.includes('google_maps_url')) {
-    const { google_maps_url: _omitted, ...fallbackRow } = dbRow;
+  if (
+    shopRes.error &&
+    (shopRes.error.message.includes('google_maps_url') ||
+      shopRes.error.message.includes('theme_config'))
+  ) {
+    const fallbackRow: Record<string, unknown> = { ...dbRow };
+    if (shopRes.error.message.includes('google_maps_url')) {
+      delete fallbackRow.google_maps_url;
+    }
+    if (shopRes.error.message.includes('theme_config')) {
+      delete fallbackRow.theme_config;
+    }
     shopRes = await supabase.from('barbershops').upsert(fallbackRow, { onConflict: 'slug' });
   }
   if (shopRes.error) {
@@ -1096,6 +1116,62 @@ export const bookingService = {
 
     safeWriteJSON(STORAGE_KEYS.BARBERSHOPS, next);
     return { profile: normalized, syncedToCloud };
+  },
+
+  async updateThemeConfig(
+    barbershopSlug: string,
+    themeInput: ThemeConfig
+  ): Promise<{ profile: BarbershopProfile; syncedToCloud: boolean }> {
+    const existing = this.getBarbershops();
+    const current = existing.find((b) => b.slug === barbershopSlug);
+    if (!current) {
+      throw new Error('Barbería no encontrada.');
+    }
+
+    const normalizedTheme = normalizeThemeConfig(themeInput, current);
+    const nextLogo = normalizedTheme.logoUrl || current.logoImage || DEFAULT_PLACEHOLDER_IMAGES.logoImage;
+    const nextCover =
+      normalizedTheme.heroImageUrl || current.coverImage || DEFAULT_PLACEHOLDER_IMAGES.coverImage;
+
+    const updatedProfile = normalizeBarbershopProfile({
+      ...current,
+      logoImage: nextLogo,
+      coverImage: nextCover,
+      themeConfig: {
+        ...normalizedTheme,
+        logoUrl: nextLogo,
+        heroImageUrl: nextCover,
+      },
+    });
+
+    if (countBarbershopPhotos(updatedProfile) > GALLERY_LIMITS.MAX_PHOTOS_PER_BARBERSHOP) {
+      throw new Error(
+        `Límite actual de galería alcanzado: ${GALLERY_LIMITS.MAX_PHOTOS_PER_BARBERSHOP}/${GALLERY_LIMITS.MAX_PHOTOS_PER_BARBERSHOP} fotos.`
+      );
+    }
+
+    let syncedToCloud = false;
+    if (isSupabaseConfigured() && supabase) {
+      const { error } = await supabase
+        .from('barbershops')
+        .update({
+          theme_config: updatedProfile.themeConfig,
+          logo_image: updatedProfile.logoImage || null,
+          cover_image: updatedProfile.coverImage || null,
+        })
+        .eq('slug', updatedProfile.slug);
+
+      if (error) {
+        throw new Error(
+          `Supabase rechazó el guardado del tema (${error.message}). Verifica que exista la columna theme_config y la política RLS de UPDATE.`
+        );
+      }
+      syncedToCloud = true;
+    }
+
+    const next = existing.map((b) => (b.slug === updatedProfile.slug ? updatedProfile : b));
+    safeWriteJSON(STORAGE_KEYS.BARBERSHOPS, next);
+    return { profile: updatedProfile, syncedToCloud };
   },
 
   async saveBarber(

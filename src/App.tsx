@@ -15,6 +15,7 @@ import { StudioRegistrationModal } from './components/StudioSetupForm';
 import { StyleCatalog } from './components/StyleCatalog';
 import { StyleQuiz } from './components/StyleQuiz';
 import { ToastContainer } from './components/ToastContainer';
+import { ThemeProvider } from './context/ThemeProvider';
 import { bookingService, getHeadBarber, type StyleRetouchMemory } from './services/bookingService';
 import type {
   Appointment,
@@ -312,8 +313,12 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#E4E4E7] flex flex-col overflow-x-hidden">
-      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
+    <ThemeProvider activeShop={route.kind === 'shop' ? activeShop : undefined}>
+      <div
+        data-themed-shop={route.kind === 'shop' && activeShop ? 'true' : undefined}
+        className="min-h-screen bg-[#09090B] text-[#E4E4E7] flex flex-col overflow-x-hidden"
+      >
+        <ToastContainer toasts={toasts} onDismiss={dismissToast} />
 
       <Navbar
         routeType={route.kind}
@@ -498,7 +503,8 @@ export function App() {
         }}
         onNotify={addToast}
       />
-    </div>
+      </div>
+    </ThemeProvider>
   );
 }
 

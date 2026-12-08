@@ -10,6 +10,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Palette,
   Plus,
   Printer,
   QrCode,
@@ -47,6 +48,7 @@ import {
 import { QrCodeSvg } from './QrCodeSvg';
 import { ShareLinkCard } from './ShareLinkCard';
 import { StudioSetupForm } from './StudioSetupForm';
+import { ThemeCustomizerTab } from './ThemeCustomizerTab';
 
 interface BarberAdminPanelProps {
   isOpen: boolean;
@@ -61,7 +63,7 @@ interface BarberAdminPanelProps {
   onDismissWelcomeBanner?: () => void;
 }
 
-type AdminTab = 'agenda' | 'studio' | 'share';
+type AdminTab = 'agenda' | 'studio' | 'theme' | 'share';
 type DateScope = 'hoy' | 'semana' | 'todas' | 'fecha';
 type StatusFilter = 'todas' | AppointmentStatus;
 
@@ -462,6 +464,18 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
             </button>
               <button
                 type="button"
+                onClick={() => setActiveTab('theme')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
+                  activeTab === 'theme'
+                    ? 'bg-gold-imperial text-[#09090B]'
+                    : 'bg-[#18181D] text-[#A1A1AA] hover:text-white'
+                }`}
+              >
+                <Palette className="w-3.5 h-3.5" />
+                <span>Apariencia y Marca</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => setActiveTab('share')}
                 className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold uppercase tracking-wider transition-colors ${
                   activeTab === 'share'
@@ -522,6 +536,13 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                 </span>
                 <button
                   type="button"
+                  onClick={() => setActiveTab('theme')}
+                  className="px-3 py-1 rounded-lg bg-[#18181D] border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3E5AB] hover:border-[#D4AF37]"
+                >
+                  Personalizar Apariencia
+                </button>
+                <button
+                  type="button"
                   onClick={() => setActiveTab('share')}
                   className="px-3 py-1 rounded-lg bg-[#18181D] border border-[#D4AF37]/40 text-[11px] font-bold text-[#F3E5AB] hover:border-[#D4AF37]"
                 >
@@ -578,6 +599,12 @@ export const BarberAdminPanel: React.FC<BarberAdminPanelProps> = ({
                 <span className="relative z-10">Entrar al Panel</span>
               </button>
             </form>
+          ) : activeTab === 'theme' ? (
+            <ThemeCustomizerTab
+              studioProfile={studioProfile}
+              onProfileUpdated={onProfileUpdated}
+              onNotify={onNotify}
+            />
           ) : activeTab === 'studio' ? (
             <StudioSetupForm
               mode="edit"

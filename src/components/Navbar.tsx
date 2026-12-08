@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { STUDIO_CONFIG } from '../config/services';
+import { useTheme } from '../context/ThemeProvider';
 import { buildBarbershopShareUrl, getHeadBarber } from '../services/bookingService';
 import type { BarbershopProfile, ToastMessage } from '../types';
+import { SmartImage } from './SmartImage';
 
 interface NavbarProps {
   routeType: 'home' | 'shop' | 'client';
@@ -44,8 +46,11 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const { effectiveTheme } = useTheme();
 
   const headBarber = studioProfile ? getHeadBarber(studioProfile) : null;
+  const shopLogoSrc =
+    routeType === 'shop' ? effectiveTheme.logoUrl || studioProfile?.logoImage : undefined;
 
   const handleCopyShopLink = async () => {
     if (!studioProfile) return;
@@ -77,16 +82,31 @@ export const Navbar: React.FC<NavbarProps> = ({
           }}
           className="flex items-center gap-2.5 group min-w-0"
         >
-          <div className="w-9 h-9 rounded-lg bg-[#121216] border border-[#D4AF37]/45 flex items-center justify-center group-hover:bg-gold-imperial transition-all shrink-0 shadow-gold-sm">
-            <Scissors className="w-4 h-4 text-[#D4AF37] group-hover:text-[#09090B] transition-colors" />
+          <div className="w-9 h-9 rounded-lg bg-[#121216] border border-[#D4AF37]/45 flex items-center justify-center group-hover:bg-gold-imperial transition-all shrink-0 shadow-gold-sm overflow-hidden">
+            {shopLogoSrc ? (
+              <SmartImage
+                src={shopLogoSrc}
+                alt={studioProfile?.businessName || 'Logo'}
+                fallbackLabel="BS"
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Scissors className="w-4 h-4 text-[#D4AF37] group-hover:text-[#09090B] transition-colors" />
+            )}
           </div>
           <div className="min-w-0">
             <span className="font-display text-lg sm:text-xl font-bold tracking-[0.14em] text-[#F5EFE0] block leading-none truncate uppercase">
-              BARBER <span className="text-gold-gradient">STUDIO</span>
+              {routeType === 'shop' && studioProfile ? (
+                <span className="text-gold-gradient">{studioProfile.businessName}</span>
+              ) : (
+                <>
+                  BARBER <span className="text-gold-gradient">STUDIO</span>
+                </>
+              )}
             </span>
             <span className="text-[10px] uppercase tracking-[0.15em] text-[#A1A1AA] block truncate mt-0.5">
               {routeType === 'shop' && studioProfile && headBarber
-                ? `${studioProfile.businessName} • ${headBarber.handle}`
+                ? `${effectiveTheme.slogan || studioProfile.sede} • ${headBarber.handle}`
                 : routeType === 'client'
                 ? 'Portal de Clientes'
                 : 'Plataforma Imperial'}
